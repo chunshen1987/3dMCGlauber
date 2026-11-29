@@ -724,6 +724,8 @@ int Glauber::perform_string_production() {
             if (!sample_valence_quark) {
                 // without quarks, put all the charges of the projectile nucleon
                 // in the selected string; remnant strings are not output
+                // TODO: useQuarks = 0 has known issues, see "Open issues" in
+                // doc/2026-11-29-usequarks-cache-tables.md
                 if (idx >= Nstrings) continue;
                 auto proj = QCD_string_list[idx].get_proj();
                 if (!FSBaryonFluctStringBreaking && !proj->baryon_was_used()) {
@@ -1202,6 +1204,9 @@ void Glauber::produce_remnant_strings() {
 
 void Glauber::update_collision_schedule(
     shared_ptr<CollisionEvent> event_happened) {
+    // TODO: with useQuarks = 0, some scheduled pairs never produce their
+    // strings and others produce too many, see "Open issues" in
+    // doc/2026-11-29-usequarks-cache-tables.md
     auto proj = event_happened->get_proj_nucleon_ptr().lock();
     proj->increment_collided_times();
     for (auto &it : (*proj->get_collide_nucleon_list()))

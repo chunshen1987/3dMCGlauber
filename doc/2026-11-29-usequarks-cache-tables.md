@@ -86,3 +86,32 @@ dipole projectile, and polarized deuterons were not run. The Au and Pb tables
 that a run does not need are deleted but not rebuilt, as before, and the dipole
 table is never deleted. The contents of regenerated tables were not compared with
 the tracked ones. The nucleon-mode scheduling loss above remains open.
+
+## Open issues
+
+`useQuarks=0` is not a main running mode, so the items below are deferred. The
+code is in [Glauber.cpp](../src/Glauber.cpp), marked with `TODO` at the first and
+second locations:
+
+1. **Lost and duplicated strings** (`update_collision_schedule`). After a
+   collision, the pair's later collisions are rescheduled. Some scheduled pairs
+   never produce their string and others produce more than scheduled, so some
+   wounded nucleons have no string and their charge is missing (table above).
+   The number and placement of strings are affected too, not only the charges.
+   The cause is not known. A lead, not tested: nucleon mode applies the full
+   rapidity loss to the nucleons in `perform_string_production`, while quark mode
+   shifts them by only 0.1%, so the recomputed collision points in
+   `create_a_collision_event` can differ much more. A pair whose new collision
+   time is not in the future is dropped there, and `update_collision_schedule`
+   does not exclude pairs that already collided.
+   To reproduce: d+Au, `useQuarks=0`, seed 1, and compare the number of rows in
+   `strings_event_*.dat` with the scheduled strings. A fix would change event
+   dynamics in this mode.
+2. **Charge assignment is a placeholder** (`!sample_valence_quark` branches in
+   `perform_string_production`). Each nucleon's whole charge goes to one random
+   string. This was chosen to avoid the crash and has not been compared with data
+   or with another prescription.
+3. **Charge on remnants is lost** (`FSBaryonFluctStringBreaking` or
+   `FSElectricQFluctStringBreaking` at 1). Remnant strings are output only with
+   `useQuarks > 0` (`prepare_output_QCD_strings`). Set both flags to 0.
+4. **No unit test** covers `Glauber`, in either mode.
