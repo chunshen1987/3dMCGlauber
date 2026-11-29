@@ -88,30 +88,29 @@ std::shared_ptr<Quark> Nucleon::get_a_valence_quark(bool add_connection) {
     return (quark_list[0]);
 }
 
-std::shared_ptr<Quark> Nucleon::get_a_close_valence_quark(real xq, real yq) {
-    // return the quark with the minimum number of connections
-    //, and choose the quark with closest distrance
-    std::vector<std::pair<real, int>> vec;
-    int minimum_connections = 1000;
-    int idex = 0;
-    for (auto &iq : quark_list) {
-        if (minimum_connections > iq->get_number_of_connections())
-            minimum_connections = iq->get_number_of_connections();
-        auto q_xvec = iq->get_x();
-        real dis2 = (q_xvec[1] - xq) * (q_xvec[1] - xq)
-                    + (q_xvec[2] - yq) * (q_xvec[2] - yq);
-        vec.push_back({dis2, idex});
-        idex++;
-    }
-    std::sort(vec.begin(), vec.end());
-    for (auto &qidex : vec) {
-        auto iq = quark_list[qidex.second];
-        if (minimum_connections == iq->get_number_of_connections()) {
-            iq->add_a_connection();
-            return (iq);
+std::shared_ptr<Quark> Nucleon::get_a_close_valence_quark(
+    real xq, real yq, real rapidity_upper_bound) {
+    // Among eligible partons, prefer fewer connections, then less distance.
+    std::shared_ptr<Quark> closest;
+    std::pair<int, real> best_rank;
+    const bool require_order =
+        rapidity_upper_bound != std::numeric_limits<real>::infinity();
+    for (const auto &quark : quark_list) {
+        if (require_order && !(quark->get_rapidity() < rapidity_upper_bound)) {
+            continue;
+        }
+        const auto position = quark->get_x();
+        const real dx = position[1] - xq;
+        const real dy = position[2] - yq;
+        const std::pair<int, real> rank{
+            quark->get_number_of_connections(), dx * dx + dy * dy};
+        if (!closest || rank < best_rank) {
+            closest = quark;
+            best_rank = rank;
         }
     }
-    return (quark_list[0]);
+    if (closest) closest->add_a_connection();
+    return closest;
 }
 
 }  // namespace MCGlb

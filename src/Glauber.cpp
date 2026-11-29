@@ -558,6 +558,7 @@ int Glauber::perform_string_production() {
 
     real t_current = 0.0;
     int number_of_collided_events = 0;
+    int skipped_strings = 0;
     while (collision_schedule.size() > 0) {
         auto first_event = (*collision_schedule.begin());
         if (!first_event->is_valid()) {
@@ -573,6 +574,7 @@ int Glauber::perform_string_production() {
             collision_schedule.erase((*collision_schedule.begin()));
             continue;
         }
+        const auto strings_before_collision = QCD_string_list.size();
         for (int istring = 0; istring < first_event->get_num_strings();
              istring++) {
             auto x_coll = first_event->get_collision_position();
@@ -583,31 +585,48 @@ int Glauber::perform_string_production() {
             std::shared_ptr<Quark> proj_q;
             std::shared_ptr<Quark> targ_q;
             if (sample_valence_quark) {
-                auto proj_xvec = proj->get_x();
-                auto targ_xvec = targ->get_x();
-                proj_q = proj->get_a_valence_quark();
-                auto proj_q_xvec = proj_q->get_x();
-                if (proj_q->get_number_of_connections() == 1) {
-                    // first time pick-up the valence quark
-                    // we need to substract the valence quark energy-momentum
-                    // from the nucleon remnant energy-momentum vector
-                    auto p_q = proj_q->get_p();
-                    proj->subtract_momentum_from_remnant(p_q);
+                const auto proj_xvec = proj->get_x();
+                const auto targ_xvec = targ->get_x();
+                const auto pick_target = [&](const std::shared_ptr<Quark> &q) {
+                    const auto position = q->get_x();
+                    return targ->get_a_close_valence_quark(
+                        position[1] + proj_xvec[1] - targ_xvec[1],
+                        position[2] + proj_xvec[2] - targ_xvec[2],
+                        q->get_rapidity());
+                };
+                proj_q = proj->get_a_valence_quark(/*add_connection=*/false);
+                targ_q = pick_target(proj_q);
+                if (!targ_q) {
+                    // Preserve the shuffled order among equally used partons.
+                    auto alternatives = proj->get_quark_list();
+                    std::stable_sort(
+                        alternatives.begin(), alternatives.end(),
+                        [](const auto &a, const auto &b) {
+                            return a->get_number_of_connections()
+                                   < b->get_number_of_connections();
+                        });
+                    for (const auto &candidate : alternatives) {
+                        if (candidate == proj_q) continue;
+                        targ_q = pick_target(candidate);
+                        if (targ_q) {
+                            proj_q = candidate;
+                            break;
+                        }
+                    }
                 }
-                // targ_q = targ->get_a_valence_quark();
-                targ_q = targ->get_a_close_valence_quark(
-                    proj_q_xvec[1] + proj_xvec[1] - targ_xvec[1],
-                    proj_q_xvec[2] + proj_xvec[2] - targ_xvec[2]);
+                if (!targ_q) {
+                    ++skipped_strings;
+                    continue;
+                }
+                proj_q->add_a_connection();
+                if (proj_q->get_number_of_connections() == 1) {
+                    proj->subtract_momentum_from_remnant(proj_q->get_p());
+                }
                 if (targ_q->get_number_of_connections() == 1) {
-                    // first time pick-up the valence quark
-                    // we need to substract the valence quark energy-momentum
-                    // from the nucleon remnant energy-momentum vector
-                    auto p_q = targ_q->get_p();
-                    targ->subtract_momentum_from_remnant(p_q);
+                    targ->subtract_momentum_from_remnant(targ_q->get_p());
                 }
                 y_in_lrf =
-                    std::abs(proj_q->get_rapidity() - targ_q->get_rapidity())
-                    / 2.;
+                    (proj_q->get_rapidity() - targ_q->get_rapidity()) / 2.;
             }
             real tau_form = 0.5;      // [fm]
             real m_over_sigma = 1.0;  // [fm]
@@ -647,8 +666,15 @@ int Glauber::perform_string_production() {
                 update_momentum_quark(targ_q, y_shift);
             }
         }
-        update_collision_schedule(first_event);
+        if (QCD_string_list.size() > strings_before_collision) {
+            update_collision_schedule(first_event);
+        }
         collision_schedule.erase((*collision_schedule.begin()));
+    }
+    if (skipped_strings > 0) {
+        std::cerr << "[Warning] Skipped " << skipped_strings
+                  << " scheduled strings with no rapidity-ordered parton pair."
+                  << std::endl;
     }
 
     // randomize the QCD_string_list and assign the baryon charges

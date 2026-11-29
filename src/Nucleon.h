@@ -4,6 +4,7 @@
 #define SRC_NUCLEON_H_
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -103,7 +104,9 @@ class Nucleon : public Particle {
     void lorentz_contraction(real gamma);
 
     std::shared_ptr<Quark> get_a_valence_quark(bool add_connection = true);
-    std::shared_ptr<Quark> get_a_close_valence_quark(real xq, real yq);
+    std::shared_ptr<Quark> get_a_close_valence_quark(
+        real xq, real yq,
+        real rapidity_upper_bound = std::numeric_limits<real>::infinity());
 
     bool is_remnant_set() const { return (remnant_set_); }
     void set_remnant(bool remnant) { remnant_set_ = remnant; }
