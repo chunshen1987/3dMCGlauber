@@ -30,16 +30,18 @@ Run them from a scratch directory that has `test_input` (from `test/`), `eps09/`
 ```sh
 mkdir -p /path/to/run && cd /path/to/run
 ln -s $REPO/tables $REPO/eps09 $REPO/test/test_input .
-$REPO/build/src/unittest_Nucleus.e -ltc                      # list test cases
-$REPO/build/src/unittest_Nucleus.e -tc='Test rotate_nucleus' # run one test case
+$REPO/build/src/unittest_Nucleus.e -ltc                         # list test cases
+$REPO/build/src/unittest_Nucleus.e -tc='Test shift the nucleus' # run one test case
 ```
 
 CI (`.github/workflows/BuildTest.yml`) installs and runs `test/run_all_UnitTests.sh`, which ends with `rm` and so discards every test's exit status. A green CI does not mean every test passed.
 
-Failures seen at `c584368` (GCC build), before any new change:
+Known failures at `c584368` (evidence in `doc/2026-11-29-unit-test-baseline.md`):
 
 - `unittest_Nucleus.e`: "Test generate nucleus configuratin" segfaults, which ends the whole executable; "Test Woods-Saxon sampling" fails a check. Run the other cases individually with `-tc`.
-- `unittest_Quark.e` aborts on the mass-shell assertion in `Particle.h`.
+- `unittest_Quark.e`: "Test new variables in constructors" aborts on the mass-shell assertion in `Particle.h`.
+- The Nucleus segfault is a production bug: `Projectile=d` runs crash too when the deuteron is sampled from the Hulthén form.
+- Some passing cases check nothing useful ("Test rotate_nucleus", "Test recenter the nucleus"); read a test before relying on it.
 
 ## Running
 
@@ -49,27 +51,27 @@ Failures seen at `c584368` (GCC build), before any new change:
 ```
 
 - Overrides are read from the fourth argument on, so the input file and seed must be given first. A nonzero seed overrides `seed` in the input file; 0 keeps it; -1 uses the system random device.
-- Run from a directory containing `tables/` and, if quark samples must be generated, `Metropolis.e` / `Metropolis_for_dipole.e` (called as `./Metropolis.e` through `std::system`).
-- **`cache_tables=0` runs `rm -fr` on `tables/{proton,neutron}_valence_quark_samples*`.** If `tables` is a symlink to the repo, this deletes tracked files. Copy `tables/` before using it.
-- `*.dat` is gitignored, but the quark sample tables are tracked. Nucleus configuration files (`tables/*.bin.in`, used for light nuclei and `nucleon_configuration_from_file`) are not; get them with `tables/download_nucleusTables.sh`, run inside `tables/`.
-- `batch_density_output=1` (the `input` default) writes averaged density profiles; `0` writes `strings_event_N.dat`, `binaryCollisions_`, `participants_`, and `spectators_event_N.dat` per event. `only_event_statistics=1` skips density and string output. Every run writes `events_summary.dat` and `rapidity_shift.dat`.
+- Run from a directory containing `tables/`. If quark samples must be generated, it also needs `Metropolis.e` / `Metropolis_for_dipole.e` (called as `./Metropolis.e` through `std::system`) and, for Au or Pb, `eps09/`.
+- **`cache_tables=0` runs `rm -fr` on `tables/{proton,neutron}_valence_quark_samples*`.** The path is relative to the working directory, so running from the repo root, or with `tables` symlinked to it, deletes tracked files. Run elsewhere with a copy of `tables/`. The nuclei have already loaded the old samples by then, so only the next run regenerates them.
+- `*.dat` is gitignored, but the quark sample tables are tracked. Nucleus configuration files (`tables/*.bin.in`) are not; get them with `tables/download_nucleusTables.sh`, run inside `tables/`. They are read only with `nucleon_configuration_from_file=1` (variant chosen by `light_nucleus_option`); otherwise nuclei, including light ones, use Woods-Saxon. Deuterons differ: unpolarized ones use Hulthén, and polarized ones read their file regardless of the flag.
+- `batch_density_output=1` (the `input` default) appends each event's profiles as raw float32 to one file per observable (1D eta files: the eta grid, then one row per event; nothing is averaged); `0` writes `strings_event_N.dat`, `binaryCollisions_`, `participants_`, and `spectators_event_N.dat` per event. `only_event_statistics=1` skips density and string output. Every run writes `events_summary.dat` and `rapidity_shift.dat`.
 - A centrality range narrower than 0–100% (`cenMin`/`cenMax`) uses 50,000 calibration events, cached in `minimum_bias_collisions.dat` or `minBiasTableFile`. A run that generates the table consumes random numbers, so its events can differ from a same-seed run that loads it. Use the same saved table when comparing seeds. Tables are not invalidated when nuclear or parton input tables change; choose a new path then. The header stores every parameter except the `excluded` set in `EventGenerator.cpp`: add new parameters there if they do not affect string counts.
 
 ## Architecture
 
 All code is in namespace `MCGlb`. `main` → `EventGenerator` (parameters, RNG, centrality selection, event loop, output) → `Glauber` (physics of one event) → `MakeDensity` (strings to Gaussian-smeared density profiles and eccentricities).
 
-Each event in `EventGenerator::generate_events` goes through these `Glauber` steps, and the order matters because each consumes the shared RNG and mutates nucleon state:
+Each event in `EventGenerator::generate_events` goes through these `Glauber` steps, and the order of 1–4 matters because they consume the shared RNG and mutate nucleon state (5 only reads):
 
 1. `make_nuclei`: sample both `Nucleus` configurations, boost them, sample the impact parameter, and shift the nuclei by ±b/2.
 2. `make_collision_schedule`: test every nucleon pair with `hit()` and build a time-ordered `std::set` of `CollisionEvent`s. `hit()` draws its random number before the distance cut so that the cut does not change the RNG stream.
 3. `decide_QCD_strings_production`: sample valence quarks and soft partons, then assign how many strings each collision produces (order set by `QCD_string_production_mode`). Its return value, `Nstrings`, is the centrality estimator, so events are accepted or rejected here, before any string is made.
 4. `perform_string_production` (accepted events only): walk the schedule in time, propagate nucleons, pair partons, apply rapidity loss (`rapidity_loss_method`, `evolve_QCD_string_mode`), and reschedule the pair's later collisions. It then assigns baryon and electric charge to strings or remnants, and calls `produce_remnant_strings`.
-5. `prepare_output_QCD_strings`: flatten normal and remnant strings into rows, recentered on the string center of mass. Remnant strings are output only when `useQuarks > 0`.
+5. `prepare_output_QCD_strings`: flatten normal and remnant strings into rows, recentered on the string center of mass. Remnant strings are output only when `useQuarks > 0`. Skipped with `only_event_statistics=1`. (`useQuarks=0` currently segfaults unless `FSBaryonFluctStringBreaking` and `FSElectricQFluctStringBreaking` are both 1.)
 
 Things to know across files:
 
-- The projectile moves in +z and is the **right** end of a string; the target moves in −z and is the **left** end. String transverse positions are the nucleon position plus the quark's relative position.
+- The projectile moves in +z and is the **right** end of a string; the target moves in −z and is the **left** end. With quarks on, a normal string's output endpoints (`x_l`, `x_r`) are the nucleon position plus that quark's offset, and its center is the collision point plus the mean of the two offsets. Remnant strings have no quark pointers; their endpoints are the bare nucleon position.
 - The string row is a positional array. `prepare_output_QCD_strings`, the header in `output_QCD_strings`, `MakeDensity.cpp`, and downstream readers (including MUSIC) must agree on the columns; keep the order when adding any.
 - `Particle` is the base of `Nucleon` and `Quark`; a `Nucleus` with `A_ == 0` is treated as a color dipole (photon-like projectile) and reads the dipole quark table. Nuclear PDF quark tables exist only for A = 197 and 208; every other nucleus uses the free-nucleon tables.
 - `Parameters` wraps the string-valued `ParametersMap` with typed getters and defaults; `getParam(name, default)` reads parameters without a dedicated getter. Unknown names are accepted silently, so check spelling. Document new parameters in `input`.
