@@ -1,6 +1,7 @@
 // Copyright (C) 2018 Chun Shen
 #include "Nucleus.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -95,23 +96,78 @@ TEST_CASE("Test shift the nucleus") {
     CHECK(test_nucleus.get_nucleon(0)->get_x() == x_shift);
 }
 
+namespace {
+
+std::vector<SpatialVec> get_positions(Nucleus &nucleus) {
+    std::vector<SpatialVec> positions;
+    for (const auto &it : (*nucleus.get_nucleon_list())) {
+        positions.push_back(it->get_x());
+    }
+    return (positions);
+}
+
+real max_difference(
+    const std::vector<SpatialVec> &a, const std::vector<SpatialVec> &b) {
+    REQUIRE(a.size() == b.size());
+    real diff = 0.;
+    for (unsigned int n = 0; n < a.size(); n++) {
+        for (int i = 0; i < 4; i++) {
+            diff = std::max(diff, std::abs(a[n][i] - b[n][i]));
+        }
+    }
+    return (diff);
+}
+
+real max_mean_position(const std::vector<SpatialVec> &positions) {
+    real diff = 0.;
+    for (int i = 1; i < 4; i++) {
+        real mean = 0.;
+        for (const auto &x : positions) mean += x[i] / positions.size();
+        diff = std::max(diff, std::abs(mean));
+    }
+    return (diff);
+}
+
+// Active right-handed rotation about one axis (1: x, 2: y, 3: z).
+std::vector<SpatialVec> rotate_about_axis(
+    std::vector<SpatialVec> positions, const int axis, const real angle) {
+    const int i = axis % 3 + 1;
+    const int j = i % 3 + 1;
+    for (auto &x : positions) {
+        const real x_i = x[i];
+        const real x_j = x[j];
+        x[i] = cos(angle) * x_i - sin(angle) * x_j;
+        x[j] = sin(angle) * x_i + cos(angle) * x_j;
+    }
+    return (positions);
+}
+
+}  // namespace
+
 TEST_CASE("Test recenter the nucleus") {
+    const real tol = 1e-12;  // fm
     std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
         new RandomUtil::Random(-1, 0., 1.));
     Parameters parameter_list;
-    Nucleus test_nucleus("Au", ran_gen_ptr, parameter_list);
-    test_nucleus.recenter_nucleus();
-    auto nucleon_list = test_nucleus.get_nucleon_list();
-    real meanx = 0., meany = 0., meanz = 0.;
-    for (auto const &nucleon_i : (*nucleon_list)) {
-        auto x_vec = nucleon_i->get_x();
-        meanx += x_vec[1];
-        meany += x_vec[2];
-        meanz += x_vec[3];
+    for (const std::string name : {"p", "d", "Au"}) {
+        Nucleus test_nucleus(name, ran_gen_ptr, parameter_list);
+        test_nucleus.generate_nucleus_3d_configuration();
+        const auto centered = get_positions(test_nucleus);
+        REQUIRE(
+            static_cast<int>(centered.size()) == test_nucleus.get_nucleus_A());
+        CHECK(max_mean_position(centered) < tol);
+
+        // recentering undoes a spatial shift and leaves the time unchanged
+        const SpatialVec x_shift = {0.5, 3.0, -4.0, 7.0};
+        test_nucleus.shift_nucleus(x_shift);
+        CHECK(max_mean_position(get_positions(test_nucleus)) > 1.0);
+        test_nucleus.recenter_nucleus();
+        auto expected = centered;
+        for (auto &x : expected) x[0] += x_shift[0];
+        const auto recentered = get_positions(test_nucleus);
+        CHECK(max_mean_position(recentered) < tol);
+        CHECK(max_difference(recentered, expected) < tol);
     }
-    CHECK(meanx == 0.0);
-    CHECK(meany == 0.0);
-    CHECK(meanz == 0.0);
 }
 
 TEST_CASE("Test Woods-Saxon sampling") {
@@ -425,7 +481,65 @@ TEST_CASE("Test get_number_of_wounded_nucleons()") {
     //         == (test_nucleus1.get_nucleus_A() - 1));
 }
 
-TEST_CASE("Test rotate_nucleus") { CHECK(0.0 == 0.0); }
+TEST_CASE("Test rotate_nucleus") {
+    const real tol = 1e-12;  // fm
+    std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
+        new RandomUtil::Random(-1, 0., 1.));
+    Parameters parameter_list;
+    Nucleus test_nucleus("Au", ran_gen_ptr, parameter_list);
+    test_nucleus.generate_nucleus_3d_configuration();
+    // a nonzero time checks that rotations act on space only
+    test_nucleus.shift_nucleus({0.5, 0.0, 0.0, 0.0});
+    const int x_axis = 1, y_axis = 2, z_axis = 3;
+
+    // zero angles leave the nucleus unchanged
+    const auto initial = get_positions(test_nucleus);
+    test_nucleus.rotate_nucleus_phiOnly(0.);
+    test_nucleus.rotate_nucleus(0., 0.);
+    test_nucleus.rotate_nucleus_3D(0., 0., 0.);
+    CHECK(max_difference(get_positions(test_nucleus), initial) < tol);
+
+    const std::vector<real> angles = {-2.1, 0.4, M_PI / 2., 2.9};
+    for (const auto phi : angles) {
+        auto before = get_positions(test_nucleus);
+        test_nucleus.rotate_nucleus_phiOnly(phi);
+        CHECK(
+            max_difference(
+                get_positions(test_nucleus),
+                rotate_about_axis(before, z_axis, phi))
+            < tol);
+
+        for (const auto theta : angles) {
+            // rotate by theta about y, then by phi about z
+            before = get_positions(test_nucleus);
+            test_nucleus.rotate_nucleus(phi, theta);
+            auto expected = rotate_about_axis(before, y_axis, theta);
+            expected = rotate_about_axis(expected, z_axis, phi);
+            CHECK(max_difference(get_positions(test_nucleus), expected) < tol);
+
+            for (const auto gamma : angles) {
+                // Euler angles: gamma about x, theta about z, phi about x
+                before = get_positions(test_nucleus);
+                test_nucleus.rotate_nucleus_3D(phi, theta, gamma);
+                expected = rotate_about_axis(before, x_axis, gamma);
+                expected = rotate_about_axis(expected, z_axis, theta);
+                expected = rotate_about_axis(expected, x_axis, phi);
+                CHECK(
+                    max_difference(get_positions(test_nucleus), expected)
+                    < tol);
+            }
+        }
+    }
+
+    // the transverse polarization rotation takes the z axis to +y
+    Nucleus test_proton("p", ran_gen_ptr, parameter_list);
+    test_proton.generate_nucleus_3d_configuration();
+    test_proton.shift_nucleus({0.0, 0.0, 0.0, 1.0});
+    test_proton.rotate_nucleus(M_PI / 2., M_PI / 2.);
+    CHECK(
+        max_difference(get_positions(test_proton), {{0.0, 0.0, 1.0, 0.0}})
+        < tol);
+}
 
 TEST_CASE("Test sampled valence quark spatial distribution") {
     std::shared_ptr<RandomUtil::Random> ran_gen_ptr(

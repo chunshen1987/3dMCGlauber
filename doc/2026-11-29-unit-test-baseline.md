@@ -144,7 +144,7 @@ number 1/2, wrong neutron quark charge, proton Woods-Saxon radius 2% larger, one
 nucleon radius not sampled, `d_min` ignored, and a wrong mass in the massive
 constructor.
 
-"Test rotate_nucleus" and "Test recenter the nucleus" still verify nothing. The other production problems listed under Results are not fixed.
+The other production problems listed under Results are not fixed.
 
 ## Follow-up: CI test script
 
@@ -160,3 +160,25 @@ LHAPDF build. All nine executables passed with status 0, also when called from
 another directory. A stub that exits 1, a stub that segfaults, and a missing set
 of executables each gave status 1, and no links were left behind. The GitHub
 workflow itself was not run.
+
+## Follow-up: recenter and rotation tests
+
+On top of `13d62f2`, two cases that verified nothing were replaced in
+`src/Nucleus_UnitTest.cpp`. Only test code changed.
+
+- "Test recenter the nucleus" generates p, d, and Au, shifts each in space and
+  time, and checks that recentering restores every nucleon position, puts the
+  mean position at the origin, and leaves the time unchanged.
+- "Test rotate_nucleus" compares `rotate_nucleus_phiOnly`, `rotate_nucleus`, and
+  `rotate_nucleus_3D` for Au with composed single-axis rotations: Rz(phi),
+  Rz(phi) Ry(theta), and Rx(phi) Rz(theta) Rx(gamma). It covers four values of
+  each angle, zero angles, and unchanged time, and checks that the transverse
+  polarization rotation takes +z to +y.
+
+The tolerance is 1e-12 fm, above double-precision rounding for positions of order
+10 fm. `unittest_Nucleus.e` passed 50 of 50 runs with new seeds. Thirteen
+deliberate faults in a copy of the source (five in recentering, one in
+`rotate_nucleus_phiOnly`, three in `rotate_nucleus`, four in
+`rotate_nucleus_3D`) each made the relevant case fail, and an unmodified control
+passed. The angle distributions drawn in `generate_nucleus_3d_configuration` are
+not tested.

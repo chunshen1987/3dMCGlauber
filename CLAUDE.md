@@ -36,9 +36,9 @@ $REPO/build/src/unittest_Nucleus.e -tc='Test shift the nucleus' # run one test c
 
 CI (`.github/workflows/BuildTest.yml`) installs and runs `test/run_all_UnitTests.sh`, which links `eps09/` and `tables/` into `test/` while it runs and fails if any test fails or none are installed.
 
-All unit tests pass; `doc/2026-11-29-unit-test-baseline.md` records earlier failures and their causes. Caveats:
+All unit tests pass; `doc/2026-11-29-unit-test-baseline.md` records earlier failures and their causes.
 
-- Some passing cases check nothing useful ("Test rotate_nucleus", "Test recenter the nucleus"); read a test before relying on it. doctest splits `-tc` at commas, and a filter that matches nothing exits 0: use wildcards and check the test count.
+- doctest splits `-tc` at commas, and a filter that matches nothing exits 0: use wildcards and check the test count.
 
 ## Running
 
