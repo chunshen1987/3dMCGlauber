@@ -25,6 +25,8 @@ bin=$scratch/build/src
 for i in 1 2 3 4 5; do
     "$bin/unittest_Nucleus.e" -tc='Test generate nucleus configuratin'; echo $?
     "$bin/unittest_Nucleus.e" -tc='Test Woods-Saxon sampling'; echo $?
+    "$bin/unittest_Nucleus.e" -tc='*null string junction flag'; echo $?
+    "$bin/unittest_Nucleus.e" -tc='*positive string junction flag'; echo $?
     "$bin/unittest_Quark.e" -tc='Test new variables in constructors'; echo $?
 done
 
@@ -44,12 +46,14 @@ so no calibration), Woods-Saxon nuclei, and the tracked quark tables at
 
 Seven of the nine test executables pass. Each case of `unittest_Nucleus.e` (17)
 and `unittest_Quark.e` (5) was run alone five times; the outcome was the same
-every time. All cases passed except these three:
+every time. All cases passed except these five:
 
 | Executable | Case | Exit status (5 of 5) |
 | --- | --- | --- |
 | `unittest_Nucleus.e` | Test generate nucleus configuratin | 139 (segfault) |
 | `unittest_Nucleus.e` | Test Woods-Saxon sampling | 1 (failed check) |
+| `unittest_Nucleus.e` | Test particle baryon, charge & strange number with null string junction flag | 1 (failed check) |
+| `unittest_Nucleus.e` | Test particle baryon, charge & strange number with positive string junction flag | 1 (failed check) |
 | `unittest_Quark.e` | Test new variables in constructors | 134 (assertion abort) |
 
 - **Deuteron segfault, production code.** gdb places it at
@@ -60,6 +64,9 @@ every time. All cases passed except these three:
   195.913–195.915 in five runs. `sample_r_from_woods_saxon` returns one radius
   per nucleon, while the test normalizes by the number of calls, so the sampled
   sum is about A = 197 times the unit-normalized expectation.
+- **Baryon and charge checks, test setup (by inspection).** The quark sums are
+  zero. `sample_valence_quarks_inside_nucleons` samples only wounded nucleons,
+  and these tests never wound any.
 - **Quark assertion, test input.** The test passes mass 1.234 with
   `p = (5, 0, -4, 3)`, which has zero invariant mass squared, so the mass-shell
   check in [Particle.h](../src/Particle.h) line 42 aborts as written.
@@ -81,4 +88,32 @@ its own baseline. Only one compiler and machine were used. gdb confirmed the
 locations of both production segfaults. `cache_tables=0` was
 not run because it deletes tracked tables. A passing status does not imply
 coverage: "Test rotate_nucleus" checks only `0.0 == 0.0`, and "Test recenter the
-nucleus" operates on an empty nucleon list. No fixes were tested.
+nucleus" operates on an empty nucleon list.
+
+An earlier revision of this report listed the two string-junction cases as
+passing. doctest splits `-tc` at commas, so the filter matched nothing and exited
+0. Use a wildcard for those names and check that the summary counts a test.
+
+## Follow-up: deuteron fix
+
+`generate_deuteron_configuration` now sets the charge before moving the pointer.
+It makes the same random draws, and `generate_nucleus_3d_configuration`
+reassigns the charges afterward, so no approximation is introduced. The baseline
+binary was `d851b15` (same source as `c584368`), built with the flags above.
+
+- `unittest_Nucleus.e` now runs to completion. The deuteron checks pass, including
+  opposite nucleon positions. "Test generate nucleus configuratin" still fails,
+  at its Au check `get_nucleon_minimum_distance() == 0.9`: the test sets no
+  `d_min`, and the `Parameters` default is 0. The other three Nucleus failures and
+  the Quark abort are unchanged.
+- d+Au, Au+d, and d+d each completed 200 events for seeds 1, 2, and 3
+  (`batch_density_output=0`). A 50-event d+Au run repeated with seed 7 gave
+  identical `.dat` output.
+- 1000 d+Au events for each of the same seeds (`only_event_statistics=1`) all
+  satisfied `2 <= Npart <= 199` and participant protons plus neutrons = `Npart`.
+- Au+Au and O+O, 20 events each with seed 7 and `batch_density_output=0`, gave
+  identical `.dat` output before and after (SHA-256 over all files).
+
+Polarized deuterons were not validated: `DeuteronPol0Configs.bin.in` was absent,
+and a missing file exits with status 1 rather than falling back to Hulthén. The
+d+Au `Npart` distribution was not compared with a reference.

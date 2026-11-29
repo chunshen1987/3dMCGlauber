@@ -518,8 +518,8 @@ void Nucleus::generate_deuteron_configuration() {
     MomentumVec p_2 = p_1;
 
     std::shared_ptr<Nucleon> nucleon1_ptr(new Nucleon(x_1, p_1, ran_gen_ptr));
-    nucleon_list_.push_back(std::move(nucleon1_ptr));
     nucleon1_ptr->set_electric_charge(1.);
+    nucleon_list_.push_back(std::move(nucleon1_ptr));
     std::shared_ptr<Nucleon> nucleon2_ptr(new Nucleon(x_2, p_2, ran_gen_ptr));
     nucleon2_ptr->set_electric_charge(0.);
     nucleon_list_.push_back(std::move(nucleon2_ptr));

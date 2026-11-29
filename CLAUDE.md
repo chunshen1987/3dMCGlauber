@@ -36,12 +36,11 @@ $REPO/build/src/unittest_Nucleus.e -tc='Test shift the nucleus' # run one test c
 
 CI (`.github/workflows/BuildTest.yml`) installs and runs `test/run_all_UnitTests.sh`, which ends with `rm` and so discards every test's exit status. A green CI does not mean every test passed.
 
-Known failures at `c584368` (evidence in `doc/2026-11-29-unit-test-baseline.md`):
+Known failures (evidence in `doc/2026-11-29-unit-test-baseline.md`):
 
-- `unittest_Nucleus.e`: "Test generate nucleus configuratin" segfaults, which ends the whole executable; "Test Woods-Saxon sampling" fails a check. Run the other cases individually with `-tc`.
+- `unittest_Nucleus.e`: "Test generate nucleus configuratin" (its `d_min` check), "Test Woods-Saxon sampling", and the two "... string junction flag" cases fail checks.
 - `unittest_Quark.e`: "Test new variables in constructors" aborts on the mass-shell assertion in `Particle.h`.
-- The Nucleus segfault is a production bug: `Projectile=d` runs crash too when the deuteron is sampled from the Hulthén form.
-- Some passing cases check nothing useful ("Test rotate_nucleus", "Test recenter the nucleus"); read a test before relying on it.
+- Some passing cases check nothing useful ("Test rotate_nucleus", "Test recenter the nucleus"); read a test before relying on it. doctest splits `-tc` at commas, and a filter that matches nothing exits 0: use wildcards and check the test count.
 
 ## Running
 
