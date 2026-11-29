@@ -144,7 +144,9 @@ number 1/2, wrong neutron quark charge, proton Woods-Saxon radius 2% larger, one
 nucleon radius not sampled, `d_min` ignored, and a wrong mass in the massive
 constructor.
 
-The other production problems listed under Results are not fixed.
+The other production
+problems listed under Results were addressed later; see the
+[useQuarks and cache_tables report](2026-11-29-usequarks-cache-tables.md).
 
 ## Follow-up: CI test script
 

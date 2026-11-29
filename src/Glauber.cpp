@@ -3,6 +3,7 @@
 #include "Glauber.h"
 
 #include <math.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cassert>
@@ -26,6 +27,20 @@ Glauber::Glauber(
     const MCGlb::Parameters &param_in, shared_ptr<RandomUtil::Random> ran_gen)
     : parameter_list(param_in) {
     ran_gen_ptr_ = ran_gen;
+    if (parameter_list.get_use_quarks() > 0
+        && !parameter_list.get_cached_tabels()) {
+        // The nuclei read the tables when they are constructed, so remove the
+        // old tables first. Keep them if they can not be generated again.
+        if (access("./Metropolis.e", X_OK) != 0) {
+            std::cout << "cache_tables = 0 needs ./Metropolis.e to generate "
+                      << "the valence quark tables, exiting ... " << std::endl;
+            exit(1);
+        }
+        system_status_ =
+            std::system("rm -fr tables/proton_valence_quark_samples*");
+        system_status_ =
+            std::system("rm -fr tables/neutron_valence_quark_samples*");
+    }
     projectile = std::unique_ptr<Nucleus>(new Nucleus(
         parameter_list.get_projectle_nucleus_name(), ran_gen, parameter_list));
     int resetProjWS =
@@ -104,12 +119,6 @@ Glauber::Glauber(
         sample_valence_quark = true;
         fluct_Nstrings_per_NN_collision_ =
             (parameter_list.get_fluct_Nstrings_per_NN_collision());
-        if (!parameter_list.get_cached_tabels()) {
-            system_status_ =
-                std::system("rm -fr tables/proton_valence_quark_samples*");
-            system_status_ =
-                std::system("rm -fr tables/neutron_valence_quark_samples*");
-        }
     }
 
     if (parameter_list.get_projectle_nucleus_name() == "d") {
@@ -712,7 +721,23 @@ int Glauber::perform_string_production() {
             random_idx.begin(), random_idx.end(),
             *ran_gen_ptr_->getRanGenerator());
         for (auto &idx : random_idx) {
-            if (idx < Nstrings) {
+            if (!sample_valence_quark) {
+                // without quarks, put all the charges of the projectile nucleon
+                // in the selected string; remnant strings are not output
+                if (idx >= Nstrings) continue;
+                auto proj = QCD_string_list[idx].get_proj();
+                if (!FSBaryonFluctStringBreaking && !proj->baryon_was_used()) {
+                    proj->set_baryon_used(true);
+                    QCD_string_list[idx].set_baryon_charge_right(
+                        proj->get_baryon_number());
+                }
+                if (!FSElectricQFluctStringBreaking
+                    && !proj->electric_charge_was_used()) {
+                    proj->set_electric_charge_used(true);
+                    QCD_string_list[idx].set_electric_charge_right(
+                        proj->get_electric_charge());
+                }
+            } else if (idx < Nstrings) {
                 // put baryon and electric Q of the projectile hotspot
                 // in the selected string
                 auto proj_q = QCD_string_list[idx].get_proj_q();
@@ -763,7 +788,23 @@ int Glauber::perform_string_production() {
             random_idx.begin(), random_idx.end(),
             *ran_gen_ptr_->getRanGenerator());
         for (auto &idx : random_idx) {
-            if (idx < Nstrings) {
+            if (!sample_valence_quark) {
+                // without quarks, put all the charges of the target nucleon
+                // in the selected string; remnant strings are not output
+                if (idx >= Nstrings) continue;
+                auto targ = QCD_string_list[idx].get_targ();
+                if (!FSBaryonFluctStringBreaking && !targ->baryon_was_used()) {
+                    targ->set_baryon_used(true);
+                    QCD_string_list[idx].set_baryon_charge_left(
+                        targ->get_baryon_number());
+                }
+                if (!FSElectricQFluctStringBreaking
+                    && !targ->electric_charge_was_used()) {
+                    targ->set_electric_charge_used(true);
+                    QCD_string_list[idx].set_electric_charge_left(
+                        targ->get_electric_charge());
+                }
+            } else if (idx < Nstrings) {
                 auto targ_q = QCD_string_list[idx].get_targ_q();
                 if (!targ_q->Q_was_used()) {
                     targ_q->set_Q_used(true);
