@@ -117,3 +117,46 @@ binary was `d851b15` (same source as `c584368`), built with the flags above.
 Polarized deuterons were not validated: `DeuteronPol0Configs.bin.in` was absent,
 and a missing file exits with status 1 rather than falling back to Hulthén. The
 d+Au `Npart` distribution was not compared with a reference.
+
+## Follow-up: unit-test fixes
+
+Only test code changed (`src/Nucleus_UnitTest.cpp`, `src/Quark_UnitTest.cpp`), on
+top of `0262b92`; the model and its defaults are untouched.
+
+- "Test generate nucleus configuratin" sets `d_min=0.9` fm explicitly and checks
+  that the `Parameters` default is 0.
+- "Test Woods-Saxon sampling" normalizes per nucleon, requires A radii per call,
+  and compares the mean radius with the numerical expectation. The relative
+  tolerance is 0.001 (about 0.005 fm). With about 2e7 radii the statistical error
+  on the mean is of order 3e-4 fm, so the tolerance leaves a wide margin.
+- The string-junction cases wound every nucleon and use 200 GeV beams. They
+  previously used 1 GeV, below the two-nucleon mass, where the beam rapidity is
+  undefined. They check baryon number, charge, and strangeness per nucleon and
+  in total, and which partons carry the baryon number. The tolerance is 1e-12 per
+  nucleon because the quark charges are thirds.
+- "Test new variables in constructors" uses on-shell input (mass 4,
+  `p = (5, 0, 0, 3)`) and checks the mass.
+
+All nine executables passed 20 of 20 runs; the tests that seed from the system
+device used a new seed each time. Deliberate faults in a copy of the source each
+made the relevant case fail: dropped junction baryon number, valence baryon
+number 1/2, wrong neutron quark charge, proton Woods-Saxon radius 2% larger, one
+nucleon radius not sampled, `d_min` ignored, and a wrong mass in the massive
+constructor.
+
+"Test rotate_nucleus" and "Test recenter the nucleus" still verify nothing. The other production problems listed under Results are not fixed.
+
+## Follow-up: CI test script
+
+`test/run_all_UnitTests.sh` now returns a failure if any executable fails or none
+are installed. It also links `tables/` next to `eps09/`: without it,
+`unittest_Nucleus.e` exits in `test/` with "Can not generate
+tables/proton_valence_quark_samples_NPDFAu.dat", which the old script hid by
+returning 0.
+
+The script was run after the CI build and install commands in an isolated copy
+of the tracked files (without `utilities/`), with `TERM` unset and an existing
+LHAPDF build. All nine executables passed with status 0, also when called from
+another directory. A stub that exits 1, a stub that segfaults, and a missing set
+of executables each gave status 1, and no links were left behind. The GitHub
+workflow itself was not run.

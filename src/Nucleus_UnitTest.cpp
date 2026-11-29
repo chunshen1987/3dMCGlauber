@@ -1,9 +1,11 @@
 // Copyright (C) 2018 Chun Shen
 #include "Nucleus.h"
 
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "LHAPDF/LHAPDF.h"
@@ -51,6 +53,8 @@ TEST_CASE("Test generate nucleus configuratin") {
     std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
         new RandomUtil::Random(-1, 0., 1.));
     Parameters parameter_list;
+    CHECK(parameter_list.get_d_min() == 0.0);
+    parameter_list.set_parameter("d_min", 0.9);
     Nucleus test_nucleus("p", ran_gen_ptr, parameter_list);
     test_nucleus.generate_nucleus_3d_configuration();
     CHECK(test_nucleus.get_number_of_nucleons() == 1);
@@ -126,22 +130,33 @@ TEST_CASE("Test Woods-Saxon sampling") {
     std::vector<real> rho_r(n_r, 0.);
     std::vector<real> WS(n_r, 0.);
     real norm_WS = 0.;
+    real r_mean_th = 0.;
     for (int i = 0; i < n_r; i++) {
         real r_local = r_min + i * dr;
-        norm_WS += r_local * r_local / (exp((r_local - R_WS) / a_WS) + 1.) * dr;
+        const real density =
+            r_local * r_local / (exp((r_local - R_WS) / a_WS) + 1.);
+        norm_WS += density * dr;
+        r_mean_th += r_local * density * dr;
     }
 
+    r_mean_th /= norm_WS;
+
     int n_samples = 100000;
-    auto weight = 1. / (n_samples * dr);
+    // every call samples one radius for each nucleon
+    auto weight = 1. / (n_samples * test_nucleus.get_nucleus_A() * dr);
+    real r_mean_sampled = 0.;
     for (int i = 0; i < n_samples; i++) {
         std::vector<std::pair<real, real>> r_array;
         test_nucleus.sample_r_from_woods_saxon(r_array);
+        REQUIRE(
+            static_cast<int>(r_array.size()) == test_nucleus.get_nucleus_A());
         for (unsigned int j = 0; j < r_array.size(); j++) {
             double r_sample = std::get<0>(r_array[j]);
             int idx = static_cast<int>((r_sample - r_min) / dr);
             if (idx >= 0 && idx < n_r) {
                 r[idx] += weight * r_sample;
                 rho_r[idx] += weight;
+                r_mean_sampled += weight * dr * r_sample;
             }
         }
     }
@@ -163,6 +178,8 @@ TEST_CASE("Test Woods-Saxon sampling") {
     std::cout << "please check the output file check_Woods_Saxon_sampling.dat"
               << std::endl;
     CHECK(std::abs(sum_th - sum_sampled) / sum_th < 0.001);
+    // the sums test the normalization only; the mean radius tests the shape
+    CHECK(std::abs(r_mean_th - r_mean_sampled) / r_mean_th < 0.001);
 }
 
 TEST_CASE("Test deformed Woods-Saxon sampling") {
@@ -462,112 +479,74 @@ TEST_CASE("Test sampled valence quark spatial distribution") {
     CHECK(std::abs(sum_th - sum_sampled) / sum_th < 0.01);
 }
 
+namespace {
+
+// Wound every nucleon, sample its partons, and check each nucleon's charges.
+void check_parton_charges(
+    const std::string &nucleus_name, const int baryon_in_junction) {
+    const real ecm = 200.;  // GeV
+    const real tol = 1e-12;
+    Parameters parameter_list;
+    parameter_list.set_parameter(
+        "ISBaryonInStringJunction", baryon_in_junction);
+    std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
+        new RandomUtil::Random(-1, 0., 1.));
+    Nucleus test_nucleus(nucleus_name, ran_gen_ptr, parameter_list);
+    test_nucleus.generate_nucleus_3d_configuration();
+    test_nucleus.accelerate_nucleus(ecm, 1);
+    // quarks are sampled only inside wounded nucleons
+    for (auto &it : (*test_nucleus.get_nucleon_list())) {
+        test_nucleus.add_a_participant(it);
+    }
+    test_nucleus.sample_valence_quarks_inside_nucleons(ecm, 1);
+    test_nucleus.add_soft_parton_ball(ecm, 1);
+
+    real total_baryon = 0.0;
+    real total_charge = 0.0;
+    for (const auto &nucleon : (*test_nucleus.get_nucleon_list())) {
+        const auto quark_list = nucleon->get_quark_list();
+        REQUIRE(quark_list.size() >= 3);
+        real baryon_num = 0.0;
+        real charge_num = 0.0;
+        real strange_num = 0.0;
+        real valence_baryon = 0.0;
+        for (unsigned int i = 0; i < quark_list.size(); i++) {
+            baryon_num += quark_list[i]->get_baryon();
+            charge_num += quark_list[i]->get_charge();
+            strange_num += quark_list[i]->get_strange();
+            if (i < 3) valence_baryon += quark_list[i]->get_baryon();
+        }
+        CHECK(std::abs(baryon_num - 1.0) < tol);
+        CHECK(std::abs(charge_num - nucleon->get_electric_charge()) < tol);
+        CHECK(strange_num == 0.0);
+        if (baryon_in_junction == 0) {
+            CHECK(std::abs(valence_baryon - 1.0) < tol);
+        } else if (quark_list.size() > 3) {
+            // the soft parton carries the baryon number; without one, it is
+            // assigned to a valence quark
+            CHECK(valence_baryon == 0.0);
+        }
+        total_baryon += baryon_num;
+        total_charge += charge_num;
+    }
+    const int A = test_nucleus.get_nucleus_A();
+    const int Z = test_nucleus.get_nucleus_Z();
+    CHECK(std::abs(total_baryon - A) < A * tol);
+    CHECK(std::abs(total_charge - Z) < A * tol);
+}
+
+}  // namespace
+
 TEST_CASE(
     "Test particle baryon, charge & strange number with null string junction "
     "flag") {
-    Parameters parameter_list;
-    parameter_list.set_parameter("ISBaryonInStringJunction", 0);
-    std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
-        new RandomUtil::Random(-1, 0., 1.));
-    Nucleus test_nucleus("p", ran_gen_ptr, parameter_list);
-    test_nucleus.generate_nucleus_3d_configuration();
-    test_nucleus.sample_valence_quarks_inside_nucleons(1.0, 1);
-    test_nucleus.add_soft_parton_ball(1.0, 1);
-
-    auto nucleon = *test_nucleus.get_nucleon(0);
-    std::vector<std::shared_ptr<MCGlb::Quark>> quark_list =
-        nucleon.get_quark_list();
-
-    real baryon_num = 0.0;
-    real charge_num = 0.0;
-    real strange_num = 0.0;
-    for (int i = 0; i < nucleon.get_number_of_quarks(); i++) {
-        std::shared_ptr<MCGlb::Quark> quark = quark_list.at(i);
-        baryon_num += quark->get_baryon();
-        charge_num += quark->get_charge();
-        strange_num += quark->get_strange();
-    }
-    CHECK(baryon_num == 1.0);
-    CHECK(charge_num == 1.0);
-    CHECK(strange_num == 0.0);
-
-    baryon_num = 0.0;
-    charge_num = 0.0;
-    strange_num = 0.0;
-
-    Nucleus test_nucleus1("Au", ran_gen_ptr, parameter_list);
-    test_nucleus1.generate_nucleus_3d_configuration();
-    test_nucleus1.sample_valence_quarks_inside_nucleons(1.0, 1);
-    test_nucleus1.add_soft_parton_ball(1.0, 1);
-
-    for (int nuNum = 0; nuNum < test_nucleus1.get_number_of_nucleons();
-         nuNum++) {
-        nucleon = *test_nucleus1.get_nucleon(nuNum);
-        quark_list = nucleon.get_quark_list();
-
-        for (int i = 0; i < nucleon.get_number_of_quarks(); i++) {
-            std::shared_ptr<MCGlb::Quark> quark = quark_list.at(i);
-            baryon_num += quark->get_baryon();
-            charge_num += quark->get_charge();
-            strange_num += quark->get_strange();
-        }
-    }
-    CHECK(baryon_num == 197.0);
-    CHECK(charge_num == 79.0);
-    CHECK(strange_num == 0.0);
+    check_parton_charges("p", 0);
+    check_parton_charges("Au", 0);
 }
 
 TEST_CASE(
     "Test particle baryon, charge & strange number with positive string "
     "junction flag") {
-    Parameters parameter_list;
-    parameter_list.set_parameter("ISBaryonInStringJunction", 1);
-    std::shared_ptr<RandomUtil::Random> ran_gen_ptr(
-        new RandomUtil::Random(-1, 0., 1.));
-    Nucleus test_nucleus("p", ran_gen_ptr, parameter_list);
-    test_nucleus.generate_nucleus_3d_configuration();
-    test_nucleus.sample_valence_quarks_inside_nucleons(1.0, 1);
-    test_nucleus.add_soft_parton_ball(1.0, 1);
-
-    auto nucleon = *test_nucleus.get_nucleon(0);
-    std::vector<std::shared_ptr<MCGlb::Quark>> quark_list =
-        nucleon.get_quark_list();
-
-    real baryon_num = 0.0;
-    real charge_num = 0.0;
-    real strange_num = 0.0;
-    for (int i = 0; i < nucleon.get_number_of_quarks(); i++) {
-        std::shared_ptr<MCGlb::Quark> quark = quark_list.at(i);
-        baryon_num += quark->get_baryon();
-        charge_num += quark->get_charge();
-        strange_num += quark->get_strange();
-    }
-    CHECK(baryon_num == 1.0);
-    CHECK(charge_num == 1.0);
-    CHECK(strange_num == 0.0);
-
-    baryon_num = 0.0;
-    charge_num = 0.0;
-    strange_num = 0.0;
-
-    Nucleus test_nucleus1("Au", ran_gen_ptr, parameter_list);
-    test_nucleus1.generate_nucleus_3d_configuration();
-    test_nucleus1.sample_valence_quarks_inside_nucleons(1.0, 1);
-    test_nucleus1.add_soft_parton_ball(1.0, 1);
-
-    for (int nuNum = 0; nuNum < test_nucleus1.get_number_of_nucleons();
-         nuNum++) {
-        nucleon = *test_nucleus1.get_nucleon(nuNum);
-        quark_list = nucleon.get_quark_list();
-
-        for (int i = 0; i < nucleon.get_number_of_quarks(); i++) {
-            std::shared_ptr<MCGlb::Quark> quark = quark_list.at(i);
-            baryon_num += quark->get_baryon();
-            charge_num += quark->get_charge();
-            strange_num += quark->get_strange();
-        }
-    }
-    CHECK(baryon_num == 197.0);
-    CHECK(charge_num == 79.0);
-    CHECK(strange_num == 0.0);
+    check_parton_charges("p", 1);
+    check_parton_charges("Au", 1);
 }
