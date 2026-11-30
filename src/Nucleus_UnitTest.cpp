@@ -29,6 +29,35 @@ TEST_CASE("Test random seed") {
     CHECK(test_nucleus.get_random_seed() == seed);
 }
 
+TEST_CASE("Test clone the nucleus") {
+    Parameters parameter_list;
+    auto ran_gen = std::make_shared<RandomUtil::Random>(23, 0., 1., 1.);
+    Nucleus nucleus("Pb", ran_gen, parameter_list);
+    nucleus.set_dmin(0.9);
+    nucleus.generate_nucleus_3d_configuration();
+    nucleus.add_a_participant(nucleus.get_nucleon(0));
+    const auto position = nucleus.get_nucleon(0)->get_x();
+
+    auto clone =
+        nucleus.clone(std::make_shared<RandomUtil::Random>(*ran_gen, 1));
+    CHECK(clone->get_nucleus_A() == 208);
+    CHECK(clone->get_nucleon_minimum_distance() == 0.9);
+    CHECK(
+        clone->get_woods_saxon_parameters()
+        == nucleus.get_woods_saxon_parameters());
+    CHECK(clone->get_number_of_nucleons() == 0);
+    CHECK(clone->get_number_of_wounded_nucleons() == 0);
+
+    // sampling the clone leaves the original nucleus and its stream unchanged
+    const auto state = *ran_gen->getRanGenerator();
+    clone->generate_nucleus_3d_configuration();
+    clone->sample_valence_quarks_inside_nucleons(200., 1);
+    CHECK(clone->get_number_of_nucleons() == 208);
+    CHECK(nucleus.get_nucleon(0)->get_x() == position);
+    CHECK(nucleus.get_number_of_wounded_nucleons() == 1);
+    CHECK(*ran_gen->getRanGenerator() == state);
+}
+
 TEST_CASE("Test set nucleus parameters") {
     Parameters parameter_list;
     std::shared_ptr<RandomUtil::Random> ran_gen_ptr(

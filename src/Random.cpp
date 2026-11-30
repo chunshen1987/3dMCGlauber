@@ -39,4 +39,25 @@ Random::Random(int seed, double min, double max, double Gamma_beta)
     ran_generator_ = std::unique_ptr<std::mt19937>(new std::mt19937(seed_));
 }
 
+Random::Random(const Random &parent, unsigned int stream)
+    : seed_(parent.seed_),
+      Gamma_beta_(parent.Gamma_beta_),
+      ran_generator_(std::make_shared<std::mt19937>()),
+      rand_uniform_dist_(parent.rand_uniform_dist_),
+      rand_int_uniform_dist_(parent.rand_int_uniform_dist_),
+      rand_normal_dist_(parent.rand_normal_dist_),
+      rand_gamma_dist_(parent.rand_gamma_dist_) {
+    set_stream(stream);
+}
+
+void Random::set_stream(unsigned int stream) {
+    std::seed_seq sequence {seed_, stream};
+    ran_generator_->seed(sequence);
+    // the normal and gamma distributions can hold a number from earlier draws
+    rand_uniform_dist_.reset();
+    rand_int_uniform_dist_.reset();
+    rand_normal_dist_.reset();
+    rand_gamma_dist_.reset();
+}
+
 }  // namespace RandomUtil

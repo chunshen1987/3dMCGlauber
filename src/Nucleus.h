@@ -39,11 +39,13 @@ class Nucleus {
     std::shared_ptr<RandomUtil::Random> ran_gen_ptr;
 
     bool nucleon_configuration_loaded_;
-    std::vector<std::vector<std::vector<float>>> heavyIon_pos_;
+    // The input tables are shared between clones. They must not change once
+    // the nucleus has been cloned.
+    std::shared_ptr<std::vector<std::vector<std::vector<float>>>> heavyIon_pos_;
 
-    std::vector<std::array<float, 3>> proton_valence_quark_x_;
-    std::vector<std::array<float, 3>> neutron_valence_quark_x_;
-    std::vector<std::array<float, 2>> dipole_valence_quark_x_;
+    std::shared_ptr<std::vector<std::array<float, 3>>> proton_valence_quark_x_;
+    std::shared_ptr<std::vector<std::array<float, 3>>> neutron_valence_quark_x_;
+    std::shared_ptr<std::vector<std::array<float, 2>>> dipole_valence_quark_x_;
 
     int system_status_;
     int number_of_valence_quark_samples_;
@@ -51,12 +53,19 @@ class Nucleus {
 
     bool baryonInStringJunction_;
 
+    Nucleus(const Nucleus &) = default;  // use clone()
+
   public:
     Nucleus() = delete;
     Nucleus(
         std::string nucleus_name, std::shared_ptr<RandomUtil::Random> ran_gen,
         const MCGlb::Parameters &param_in);
     ~Nucleus();
+    Nucleus &operator=(const Nucleus &) = delete;
+
+    //! Make a nucleus with the same settings and (shared) input tables, but
+    //! with its own nucleons and the given random number generator
+    std::unique_ptr<Nucleus> clone(std::shared_ptr<RandomUtil::Random> ran_gen);
 
     std::string get_name() const { return (name); }
     int get_random_seed() const { return (ran_gen_ptr->get_seed()); }
@@ -118,6 +127,8 @@ class Nucleus {
 
     //! Read in spatial configuration for triton
     void readin_nucleon_positions();
+    //! Read in the spatial configurations if it has not been done
+    void load_nucleon_configurations();
 
     //! This function samples the spatial configuration for triton
     int sample_nucleon_configuration();

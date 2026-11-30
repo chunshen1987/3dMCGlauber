@@ -4,6 +4,10 @@
 
 #include <unistd.h>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -203,33 +207,73 @@ std::vector<float> EventGenerator::sampleMinBiasEventList(int nev) {
     messager.flush("info");
     parameter_list_.set_b_min(0.);
     parameter_list_.set_b_max(25.);
-    auto b_max_local = 0.;
-    std::vector<float> estimators;
-    estimators.reserve(nev);
+    std::vector<float> estimators(nev);
+    std::vector<real> impactParameters(nev);
 
-    int iev = 0;
-    int nev_progress = std::max(1, nev / 10);
-    while (iev < nev) {
-        mc_glauber_ptr_->make_nuclei();
-        auto Ncoll = mc_glauber_ptr_->make_collision_schedule();
-        auto Npart = mc_glauber_ptr_->get_Npart();
+    // Every block of events has its own random number stream, so the table
+    // depends on the seed but not on the number of threads or their timing.
+    const int blockSize = 20;
+    // b_max is updated between batches, when no thread is sampling events
+    const int batchSize = std::max(1, nev / 10);
+    const int blocksPerBatch = (batchSize + blockSize - 1) / blockSize;
 
-        if (Npart < 2) continue;
+#pragma omp parallel
+    {
+        std::shared_ptr<RandomUtil::Random> ranGen;
+        std::unique_ptr<Glauber> glauber;
+#pragma omp critical
+        {
+            ranGen = std::make_shared<RandomUtil::Random>(*ran_gen_ptr_, 0);
+            glauber = mc_glauber_ptr_->clone(ranGen);
+        }
+#pragma omp barrier
 
-        auto b = mc_glauber_ptr_->get_impact_parameter();
-        if (b > b_max_local) b_max_local = b;
-
-        if (iev % nev_progress == 0) {
-            messager << "Progress: " << iev << " out of " << nev << " is done.";
+#ifdef _OPENMP
+#pragma omp single
+        {
+            messager << "Using " << omp_get_num_threads()
+                     << " OpenMP thread(s)";
             messager.flush("info");
-            if (iev > 0) {
-                parameter_list_.set_b_max(b_max_local + 1.);
+        }
+#endif
+
+        for (int batch = 0; batch * batchSize < nev; batch++) {
+            const int batchBegin = batch * batchSize;
+            const int batchEnd = std::min(nev, batchBegin + batchSize);
+#pragma omp single
+            {
+                messager << "Progress: " << batchBegin << " out of " << nev
+                         << " is done.";
+                messager.flush("info");
+                if (batch > 0) {
+                    parameter_list_.set_b_max(
+                        *std::max_element(
+                            impactParameters.begin(),
+                            impactParameters.begin() + batchBegin)
+                        + 1.);
+                }
+            }
+
+#pragma omp for schedule(dynamic, 1)
+            for (int block = 0; block < blocksPerBatch; block++) {
+                ranGen->set_stream(batch * blocksPerBatch + block);
+                const int begin = batchBegin + block * blockSize;
+                const int end = std::min(batchEnd, begin + blockSize);
+                int iev = begin;
+                while (iev < end) {
+                    glauber->make_nuclei();
+                    auto Ncoll = glauber->make_collision_schedule();
+                    auto Npart = glauber->get_Npart();
+                    if (Npart < 2) continue;
+
+                    impactParameters[iev] = glauber->get_impact_parameter();
+                    auto Nstrings = glauber->decide_QCD_strings_production();
+                    estimators[iev] =
+                        computeCenEstimator(Npart, Ncoll, Nstrings);
+                    iev++;
+                }
             }
         }
-
-        auto Nstrings = mc_glauber_ptr_->decide_QCD_strings_production();
-        estimators.push_back(computeCenEstimator(Npart, Ncoll, Nstrings));
-        iev++;
     }
     std::sort(estimators.begin(), estimators.end(), std::greater<float>());
 

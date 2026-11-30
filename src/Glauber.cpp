@@ -197,6 +197,25 @@ Glauber::Glauber(
               << "siginNN = " << siginNN << " mb" << std::endl;
 }
 
+Glauber::Glauber(Glauber &other, shared_ptr<RandomUtil::Random> ran_gen)
+    : parameter_list(other.parameter_list),
+      projectile(other.projectile->clone(ran_gen)),
+      target(other.target->clone(ran_gen)),
+      ran_gen_ptr_(ran_gen),
+      sample_valence_quark(other.sample_valence_quark),
+      fluct_Nstrings_per_NN_collision_(other.fluct_Nstrings_per_NN_collision_),
+      remnant_energy_loss_fraction_(other.remnant_energy_loss_fraction_),
+      impact_b(0.),
+      yloss_param_slope(other.yloss_param_slope),
+      yloss_param_a(other.yloss_param_a),
+      yloss_param_b(other.yloss_param_b),
+      ybeam(other.ybeam),
+      collision_energy_(other.collision_energy_),
+      system_status_(0),
+      sigma_eff_(other.sigma_eff_),
+      nucleon_width_(other.nucleon_width_),
+      hit_reject_distance_sq_(other.hit_reject_distance_sq_) {}
+
 real Glauber::get_roots_from_distribution(
     real roots, real rootgammaN_low_cut, real rootgammaN_up_cut) {
     auto defaultWSParam = target->get_woods_saxon_parameters();

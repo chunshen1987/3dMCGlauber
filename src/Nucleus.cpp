@@ -26,6 +26,14 @@ Nucleus::Nucleus(
     const MCGlb::Parameters &param_in)
     : parameter_list_(param_in) {
     ran_gen_ptr = ran_gen;
+    heavyIon_pos_ =
+        std::make_shared<std::vector<std::vector<std::vector<float>>>>();
+    proton_valence_quark_x_ =
+        std::make_shared<std::vector<std::array<float, 3>>>();
+    neutron_valence_quark_x_ =
+        std::make_shared<std::vector<std::array<float, 3>>>();
+    dipole_valence_quark_x_ =
+        std::make_shared<std::vector<std::array<float, 2>>>();
     set_nucleus_parameters(nucleus_name);
     deformed_ = true;
     d_min_ = parameter_list_.get_d_min();
@@ -57,11 +65,22 @@ Nucleus::~Nucleus() {
     participant_neutron_list.clear();
     participant_proton_list.clear();
     nucleon_list_.clear();
-    if (sample_valence_quarks) {
-        proton_valence_quark_x_.clear();
-        neutron_valence_quark_x_.clear();
-        dipole_valence_quark_x_.clear();
+}
+
+std::unique_ptr<Nucleus> Nucleus::clone(
+    std::shared_ptr<RandomUtil::Random> ran_gen) {
+    // Load the configurations that generate_nucleus_3d_configuration() would
+    // read in later, so that the clones share them.
+    if ((A_ == 2 && polarizationFlag_ != 0) || (A_ > 2 && confFromFile_)) {
+        load_nucleon_configurations();
     }
+    std::unique_ptr<Nucleus> copy(new Nucleus(*this));
+    copy->ran_gen_ptr = ran_gen;
+    copy->nucleon_list_.clear();
+    copy->participant_list_.clear();
+    copy->participant_proton_list.clear();
+    copy->participant_neutron_list.clear();
+    return (copy);
 }
 
 void Nucleus::set_woods_saxon_parameters(
@@ -612,7 +631,7 @@ int Nucleus::readin_valence_quark_samples() {
                 of_p.read(reinterpret_cast<char *>(&temp), sizeof(float));
                 x_array[ii] = temp;
             }
-            proton_valence_quark_x_.push_back(x_array);
+            proton_valence_quark_x_->push_back(x_array);
         }
         of_p.close();
         while (!of_n.eof()) {
@@ -622,11 +641,11 @@ int Nucleus::readin_valence_quark_samples() {
                 of_n.read(reinterpret_cast<char *>(&temp), sizeof(float));
                 x_array[ii] = temp;
             }
-            neutron_valence_quark_x_.push_back(x_array);
+            neutron_valence_quark_x_->push_back(x_array);
         }
         of_n.close();
         size = std::min(
-            proton_valence_quark_x_.size(), neutron_valence_quark_x_.size());
+            proton_valence_quark_x_->size(), neutron_valence_quark_x_->size());
     } else {
         // for dipole
         of_dipole_name << "tables/dipole_valence_quark_samples.dat";
@@ -655,10 +674,10 @@ int Nucleus::readin_valence_quark_samples() {
                 of_dipole.read(reinterpret_cast<char *>(&temp), sizeof(float));
                 x_array[ii] = temp;
             }
-            dipole_valence_quark_x_.push_back(x_array);
+            dipole_valence_quark_x_->push_back(x_array);
         }
         of_dipole.close();
-        size = dipole_valence_quark_x_.size();
+        size = dipole_valence_quark_x_->size();
     }
     return (size);
 }
@@ -778,23 +797,27 @@ void Nucleus::readin_nucleon_positions() {
             conf_i.push_back(nucleon_i);
         }
         if (input.eof()) break;
-        heavyIon_pos_.push_back(conf_i);
+        heavyIon_pos_->push_back(conf_i);
     }
     input.close();
-    std::cout << heavyIon_pos_.size() << " configrations." << std::endl;
+    std::cout << heavyIon_pos_->size() << " configrations." << std::endl;
 }
 
-int Nucleus::sample_nucleon_configuration() {
-    // This function samples the spatial configuration for triton
+void Nucleus::load_nucleon_configurations() {
     if (!nucleon_configuration_loaded_) {
         readin_nucleon_positions();
         nucleon_configuration_loaded_ = true;
     }
-    if (heavyIon_pos_.size() == 0) return (2);
-    const int num_configuration = heavyIon_pos_.size();
+}
+
+int Nucleus::sample_nucleon_configuration() {
+    // This function samples the spatial configuration for triton
+    load_nucleon_configurations();
+    if (heavyIon_pos_->size() == 0) return (2);
+    const int num_configuration = heavyIon_pos_->size();
     const int rand_num =
         static_cast<int>(ran_gen_ptr->rand_uniform() * num_configuration);
-    auto conf_i = heavyIon_pos_[rand_num];
+    const auto &conf_i = (*heavyIon_pos_)[rand_num];
     for (int iA = 0; iA < A_; iA++) {
         SpatialVec x_i = {0.0, conf_i[iA][0], conf_i[iA][1], conf_i[iA][2]};
         MomentumVec p_i = {PhysConsts::MProton, 0.0, 0.0, 0.0};
@@ -1150,13 +1173,13 @@ void Nucleus::sample_quark_momentum_fraction(
         xQuark.clear();
         if (nucleonType == 1) {
             for (int i = 0; i < number_of_quarks; i++)
-                xQuark.push_back(proton_valence_quark_x_[sample_idx][i]);
+                xQuark.push_back((*proton_valence_quark_x_)[sample_idx][i]);
         } else if (nucleonType == 0) {
             for (int i = 0; i < number_of_quarks; i++)
-                xQuark.push_back(neutron_valence_quark_x_[sample_idx][i]);
+                xQuark.push_back((*neutron_valence_quark_x_)[sample_idx][i]);
         } else if (nucleonType == -1) {
             for (int i = 0; i < number_of_quarks; i++)
-                xQuark.push_back(dipole_valence_quark_x_[sample_idx][i]);
+                xQuark.push_back((*dipole_valence_quark_x_)[sample_idx][i]);
         }
         total_energy = 0.;
         for (int i = 0; i < number_of_quarks; i++) {

@@ -52,12 +52,23 @@ class Glauber {
     static constexpr real hit_reject_guard_ = 1e-3;
     real hit_reject_distance_sq_;
 
+    Glauber(Glauber &other, shared_ptr<RandomUtil::Random> ran_gen);
+
   public:
     Glauber() = delete;
     Glauber(
         const MCGlb::Parameters &param_in,
         shared_ptr<RandomUtil::Random> ran_gen);
     ~Glauber() {};
+
+    //! Make a Glauber object with the same settings, collision energy, and
+    //! (shared) input tables, but with its own event and the given random
+    //! number generator. Unlike the public constructor, it does not touch
+    //! files other than reading in nucleon configurations.
+    //! Do not call it for the same object from several threads at once.
+    std::unique_ptr<Glauber> clone(shared_ptr<RandomUtil::Random> ran_gen) {
+        return (std::unique_ptr<Glauber>(new Glauber(*this, ran_gen)));
+    }
 
     std::vector<CollisionEvent> get_collision_information() {
         return (collision_schedule_list_);

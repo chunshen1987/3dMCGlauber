@@ -23,6 +23,7 @@ message("rpath = " ${CMAKE_INSTALL_RPATH})
 
 option (link_with_lib "Link executable with library" ON)
 option (unittest "Build Unit tests" OFF)
+option (openmp "Generate minimum-bias tables with OpenMP threads" ON)
 
 #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -Wall -std=c++17 -fsanitize=address")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -O3 -Wall -std=c++17")
@@ -33,6 +34,14 @@ else (unittest)
     #set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DDOCTEST_CONFIG_DISABLE -DNDEBUG")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DDOCTEST_CONFIG_DISABLE")
 endif (unittest)
+
+if (openmp)
+    find_package(OpenMP COMPONENTS CXX)
+    if (NOT OpenMP_CXX_FOUND)
+        message(WARNING "OpenMP is not found; minimum-bias tables will be "
+                        "generated with a single thread")
+    endif()
+endif (openmp)
 
 include_directories("${CMAKE_HOME_DIRECTORY}/LHAPDF_Lib/include")
 include_directories("${CMAKE_HOME_DIRECTORY}/eps09")

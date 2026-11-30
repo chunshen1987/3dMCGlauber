@@ -50,6 +50,12 @@ across run directories or keep separate calibrations.
 The program regenerates missing, invalid, or incompatible tables. Choose a
 fresh table path after replacing underlying nuclear or parton input tables.
 For reproducible production events, keep the same saved table and run seed.
-The run that generates the table consumes random numbers during calibration,
-so its production events can differ from a run that loads the table with the
-same seed. A 0–100% run skips calibration entirely.
+The run that generates the table draws calibration events from separate random
+number streams, so it produces the same events as a run that loads the table
+with the same seed. A 0–100% run skips calibration entirely.
+
+The calibration uses OpenMP when the compiler supports it (turn it off with
+`cmake -Dopenmp=OFF`). Set the number of threads with `OMP_NUM_THREADS`; the
+default is all the cores available to the process. The table for a given seed
+does not depend on the number of threads. Event production after the
+calibration uses one thread.
