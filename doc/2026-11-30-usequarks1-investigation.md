@@ -3,8 +3,9 @@
 ## Question and scope
 
 Which bugs affect runs with `useQuarks=1` (the request wrote `use_quark = 1`; the
-parameter is `useQuarks`)? The main program was reviewed and run; nothing was
-fixed. The table generators were read but not run.
+parameter is `useQuarks`)? The main program was reviewed and run. The table
+generators were read but not run. Bugs 1-3 below were fixed afterwards (see
+"Fixes"); results and line numbers elsewhere are for the baseline.
 
 ## Setup and reproduction
 
@@ -134,6 +135,43 @@ write was discarded and repeated; only complete runs are quoted.
   occur only at low energy (14 strings in 300 Au+Au events at 2.4 GeV,
   `shadowing_factor=0`); no such nucleon was seen in the instrumented runs.
 
+## Fixes for bugs 1-3
+
+- **Flavors.** `Nucleus` assigns charges in the generator's order. The tables and
+  the random-number stream are unchanged.
+- **Dipole.** The valence fallback requires `A_ > 0`. Dipole events with no soft
+  parton change for a given seed, because a shuffle is no longer done.
+- **Density profiles.** The three copies of the normalization in
+  [MakeDensity.cpp](../src/MakeDensity.cpp) are one function, whose sums use the
+  same eta_s spacing and cover the whole string instead of the output grid. Energy
+  outside the grid is now left out, so the integral of a profile can be below the
+  event energy. The grid itself is unchanged.
+
+New unit tests (`Nucleus_UnitTest.cpp`, `MakeDensity_UnitTest.cpp`) cover each fix
+and fail on the baseline source. All ten test executables pass.
+
+Old and new builds (default CMake flags, asserts on) were compared with seed 61,
+batch and string output. "Inside" counts events with every end at least 2.5 units
+inside the grid; their energy profiles are bit-identical.
+
+| System | Events | Inside | NaN old / new | dE/deta(0) old | new |
+| --- | --- | --- | --- | --- | --- |
+| Au+Au 7.7 GeV | 40 | 40 | 0 / 0 | 191.33 | 191.33 |
+| Au+Au 200 GeV | 40 | 22 | 0 / 0 | 188.42 | 188.42 |
+| O+O 200 GeV | 200 | 88 | 0 / 0 | 13.054 | 13.054 |
+| p+p 5.02 TeV | 250 | 0 | 3 / 0 | 6.309 | 4.620 |
+| p+p 13 TeV | 250 | 0 | 17 / 0 | 13.54 | 6.303 |
+| Pb+Pb 5.02 TeV | 20 | 0 | 0 / 0 | 383.6 | 375.9 |
+
+dE/deta(0) is in GeV and averaged over events finite in both builds. In all six,
+string files differ only in the two electric-charge columns and net-baryon
+profiles are identical. The new dE/deta(0) agrees with an independent sum over a
+wide grid to 2e-6 per event. In 3000 p+p events (seed 62) NaN events go from 42
+to 0 at 5.02 TeV and from 318 to 0 at 13 TeV. At 100 TeV (12 p+p events) the 1D,
+2D, 3D, and eccentricity outputs, with NaN before, are finite. The dipole excess
+is 0 in every event at 200, 20, and 5 GeV (300, 300, and 500 events). Sanitizer
+runs of the new test, p+p at 13 TeV, and dipole+Au are clean.
+
 ## Validation and limitations
 
 - Hadronic systems conserve baryon number, charge, and energy per event within
@@ -153,8 +191,7 @@ write was discarded and repeated; only complete runs are quoted.
   each) covering the systems above from 1.9 GeV to 100 TeV, dipole+Au, both `FS` flags,
   evolution modes 1-3, and loss methods 1-3 completed with no assert failure.
 - Not run: polarized deuterons, configuration files, `use_roots_distribution`,
-  centrality calibration, table regeneration, and the unit tests (no source
-  changed). One compiler and machine. No comparison with data was made.
-- Patches above are tests of the cause, not reviewed fixes. Fixing 1, 4, or 6
-  changes physics output, and 4 also changes the random-number use. Fixing 2
-  removes a shuffle and so changes dipole events.
+  centrality calibration, and table regeneration. One compiler and machine. No comparison with data was made.
+- Bugs 4-6 and the behavior in 7 and 8 are not changed. The patches used for 4 and
+  6 are tests of the cause, not reviewed fixes; fixing either changes physics
+  output, and 4 also changes the random-number use.

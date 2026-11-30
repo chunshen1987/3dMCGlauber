@@ -693,3 +693,64 @@ TEST_CASE(
     check_parton_charges("p", 1);
     check_parton_charges("Au", 1);
 }
+
+TEST_CASE("Test valence quark flavors match the x samples") {
+    auto ran_gen_ptr = std::make_shared<RandomUtil::Random>(23, 0., 1.);
+    Parameters parameter_list;
+    Nucleus test_nucleus("Au", ran_gen_ptr, parameter_list);
+    const real u = 2. / 3.;
+    const real d = -1. / 3.;
+    // mean x for (neutron, proton) and (d, u)
+    real x_sum[2][2] = {{0., 0.}, {0., 0.}};
+    int counts[2][2] = {{0, 0}, {0, 0}};
+    bool charges_match = true;
+    for (int iev = 0; iev < 100; iev++) {
+        test_nucleus.generate_nucleus_3d_configuration();
+        test_nucleus.accelerate_nucleus(200., 1);
+        for (auto &it : (*test_nucleus.get_nucleon_list())) {
+            test_nucleus.add_a_participant(it);
+        }
+        test_nucleus.sample_valence_quarks_inside_nucleons(200., 1);
+        for (auto &it : (*test_nucleus.get_nucleon_list())) {
+            const int type = static_cast<int>(it->get_electric_charge());
+            const std::vector<real> expected = {d, type == 1 ? u : d, u};
+            const auto quarks = it->get_quark_list();
+            REQUIRE(quarks.size() == 3);
+            for (int i = 0; i < 3; i++) {
+                const real q = quarks[i]->get_charge();
+                charges_match =
+                    charges_match && std::abs(q - expected[i]) < 1e-12;
+                const int flavor = q > 0. ? 1 : 0;
+                x_sum[type][flavor] += quarks[i]->get_pdf_x();
+                counts[type][flavor]++;
+            }
+        }
+    }
+    CHECK(charges_match);
+    // the u valence distribution of the free proton PDF is harder than the d
+    // one; the generator uses it for the u and d quarks of both nucleons
+    for (int type = 0; type < 2; type++) {
+        CHECK(
+            x_sum[type][1] / counts[type][1]
+            > x_sum[type][0] / counts[type][0] + 0.01);
+    }
+}
+
+TEST_CASE("Test the dipole has no baryon number") {
+    auto ran_gen_ptr = std::make_shared<RandomUtil::Random>(23, 0., 1.);
+    Parameters parameter_list;
+    parameter_list.set_parameter("ISBaryonInStringJunction", 1);
+    Nucleus dipole("dipole", ran_gen_ptr, parameter_list);
+    int n_without_soft_parton = 0;
+    for (int iev = 0; iev < 200; iev++) {
+        dipole.generate_nucleus_3d_configuration();
+        dipole.accelerate_nucleus(20., 1);
+        dipole.add_a_participant(dipole.get_nucleon(0));
+        dipole.sample_valence_quarks_inside_nucleons(20., 1);
+        dipole.add_soft_parton_ball(20., 1);
+        const auto quarks = dipole.get_nucleon(0)->get_quark_list();
+        if (quarks.size() == 2) n_without_soft_parton++;
+        for (const auto &q : quarks) CHECK(q->get_baryon() == 0.);
+    }
+    CHECK(n_without_soft_parton > 0);
+}

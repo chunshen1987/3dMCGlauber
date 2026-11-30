@@ -2,12 +2,78 @@
 
 #include "MakeDensity.h"
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
 
 namespace MCGlb {
+
+void MakeDensity::compute_string_eta_profiles(
+    const double eta_l, const double eta_r, const double y_l, const double y_r,
+    std::vector<float> &feC_arr, std::vector<float> &feL_arr,
+    std::vector<float> &feR_arr, double &feCNorm, double &feLNorm,
+    double &feRNorm) const {
+    const double two_sigma_eta_sq = 2. * sigma_eta_ * sigma_eta_;
+    const double sigmaDisEta = 5. * sigma_eta_;
+
+    // The norms cover the full range of the string, including the part outside
+    // the output grid, so that the energy outside is not put inside the grid.
+    int iMin = 0;
+    int iMax = gridNeta_ - 1;
+    if (std::isfinite(eta_l) && std::isfinite(eta_r)) {
+        const double etaLow = std::min(eta_l, eta_r) - sigmaDisEta;
+        const double etaHigh = std::max(eta_l, eta_r) + sigmaDisEta;
+        iMin = std::min(
+            iMin, static_cast<int>(
+                      std::floor((etaLow + gridEtaSize_ / 2.) / gridDeta_)));
+        iMax = std::max(
+            iMax, static_cast<int>(
+                      std::ceil((etaHigh + gridEtaSize_ / 2.) / gridDeta_)));
+    }
+
+    feCNorm = 0.;
+    feLNorm = 0.;
+    feRNorm = 0.;
+    for (int i = iMin; i <= iMax; i++) {
+        const float eta = -gridEtaSize_ / 2. + i * gridDeta_;
+        float feC = 0.;
+        float feL = 0.;
+        float feR = 0.;
+        if (eta > eta_l && eta < eta_r) {
+            double y_eta =
+                (y_l + (y_r - y_l) / (eta_r - eta_l) * (eta - eta_l));
+            feC = cosh(y_eta);
+        } else if (eta > eta_r && (eta - eta_r) < sigmaDisEta) {
+            double dis = eta - eta_r;
+            feC = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_r);
+        } else if (eta < eta_l && (eta_l - eta) < sigmaDisEta) {
+            double dis = std::abs(eta - eta_l);
+            feC = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_l);
+        }
+        double etaDis = std::abs(eta - eta_r);
+        if (etaDis < sigmaDisEta) {
+            feR = exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_r);
+        }
+        etaDis = std::abs(eta - eta_l);
+        if (etaDis < sigmaDisEta) {
+            feL = exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_l);
+        }
+        feCNorm += feC;
+        feLNorm += feL;
+        feRNorm += feR;
+        if (i >= 0 && i < gridNeta_) {
+            feC_arr[i] = feC;
+            feL_arr[i] = feL;
+            feR_arr[i] = feR;
+        }
+    }
+    feCNorm *= gridDeta_;
+    feLNorm *= gridDeta_;
+    feRNorm *= gridDeta_;
+}
 
 void MakeDensity::compute_energyDensity_3D_distribution(
     std::vector<float> &x_arr, std::vector<float> &y_arr,
@@ -35,8 +101,6 @@ void MakeDensity::compute_energyDensity_3D_distribution(
         eta_arr[i] = -gridEtaSize_ / 2. + i * gridDeta_;
     }
 
-    double two_sigma_eta_sq = 2. * sigma_eta_ * sigma_eta_;
-    double sigmaDisEta = 5. * sigma_eta_;
     double two_sigma_x_sq = 2. * sigma_x_ * sigma_x_;
     double sigmaDisXsq = 25. * sigma_x_ * sigma_x_;
     double normX = 1. / (2. * M_PI * sigma_x_ * sigma_x_);
@@ -62,44 +126,10 @@ void MakeDensity::compute_energyDensity_3D_distribution(
         double EremL = remFrac_l * mass * cosh(y_l);
         double EremR = remFrac_r * mass * cosh(y_r);
 
-        double feCNorm = 0.;
-        double feLNorm = 0.;
-        double feRNorm = 0.;
-        for (int i = 0; i < gridNeta_; i++) {
-            feC_arr[i] = 0.;
-            feL_arr[i] = 0.;
-            feR_arr[i] = 0.;
-            if (eta_arr[i] > eta_l && eta_arr[i] < eta_r) {
-                double y_eta =
-                    (y_l
-                     + (y_r - y_l) / (eta_r - eta_l) * (eta_arr[i] - eta_l));
-                feC_arr[i] = cosh(y_eta);
-            } else if (
-                eta_arr[i] > eta_r && (eta_arr[i] - eta_r) < sigmaDisEta) {
-                double dis = eta_arr[i] - eta_r;
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_r);
-            } else if (
-                eta_arr[i] < eta_l && (eta_l - eta_arr[i]) < sigmaDisEta) {
-                double dis = std::abs(eta_arr[i] - eta_l);
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            double etaDis = std::abs(eta_arr[i] - eta_r);
-            if (etaDis < sigmaDisEta) {
-                feR_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_r);
-            }
-            etaDis = std::abs(eta_arr[i] - eta_l);
-            if (etaDis < sigmaDisEta) {
-                feL_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            feCNorm += feC_arr[i];
-            feLNorm += feL_arr[i];
-            feRNorm += feR_arr[i];
-        }
-        feCNorm *= gridDeta_;
-        feRNorm *= gridDeta_;
-        feLNorm *= gridDeta_;
+        double feCNorm, feLNorm, feRNorm;
+        compute_string_eta_profiles(
+            eta_l, eta_r, y_l, y_r, feC_arr, feL_arr, feR_arr, feCNorm, feLNorm,
+            feRNorm);
 
         for (int k = 0; k < gridNeta_; k++) {
             double etaFrac = (eta_arr[k] - eta_l) / (eta_r - eta_l + 1e-16);
@@ -463,8 +493,6 @@ void MakeDensity::output_energyDensity_xeta_distribution(
         x_arr[i] = -gridXSize_ / 2. + i * gridDx_;
     }
 
-    double two_sigma_eta_sq = 2. * sigma_eta_ * sigma_eta_;
-    double sigmaDisEta = 5. * sigma_eta_;
     double two_sigma_x_sq = 2. * sigma_x_ * sigma_x_;
     double sigmaDisX = 5. * sigma_x_;
     double normX = 1. / (sqrt(2. * M_PI) * sigma_x_);
@@ -487,44 +515,10 @@ void MakeDensity::output_energyDensity_xeta_distribution(
         double EremL = remFrac_l * mass * cosh(y_l);
         double EremR = remFrac_r * mass * cosh(y_r);
 
-        double feCNorm = 0.;
-        double feLNorm = 0.;
-        double feRNorm = 0.;
-        for (int i = 0; i < gridNeta_; i++) {
-            feC_arr[i] = 0.;
-            feL_arr[i] = 0.;
-            feR_arr[i] = 0.;
-            if (eta_arr[i] > eta_l && eta_arr[i] < eta_r) {
-                double y_eta =
-                    (y_l
-                     + (y_r - y_l) / (eta_r - eta_l) * (eta_arr[i] - eta_l));
-                feC_arr[i] = cosh(y_eta);
-            } else if (
-                eta_arr[i] > eta_r && (eta_arr[i] - eta_r) < sigmaDisEta) {
-                double dis = eta_arr[i] - eta_r;
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_r);
-            } else if (
-                eta_arr[i] < eta_l && (eta_l - eta_arr[i]) < sigmaDisEta) {
-                double dis = std::abs(eta_arr[i] - eta_l);
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            double etaDis = std::abs(eta_arr[i] - eta_r);
-            if (etaDis < sigmaDisEta) {
-                feR_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_r);
-            }
-            etaDis = std::abs(eta_arr[i] - eta_l);
-            if (etaDis < sigmaDisEta) {
-                feL_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            feCNorm += feC_arr[i];
-            feLNorm += feL_arr[i];
-            feRNorm += feR_arr[i];
-        }
-        feCNorm *= gridDeta_;
-        feRNorm *= gridDeta_;
-        feLNorm *= gridDeta_;
+        double feCNorm, feLNorm, feRNorm;
+        compute_string_eta_profiles(
+            eta_l, eta_r, y_l, y_r, feC_arr, feL_arr, feR_arr, feCNorm, feLNorm,
+            feRNorm);
 
         for (int i = 0; i < gridNeta_; i++) {
             double etaFrac = (eta_arr[i] - eta_l) / (eta_r - eta_l + 1e-16);
@@ -591,8 +585,6 @@ void MakeDensity::output_energyDensity_eta_distribution(
         eta_arr[i] = -gridEtaSize_ / 2. + i * gridDeta_;
     }
 
-    double two_sigma_eta_sq = 2. * sigma_eta_ * sigma_eta_;
-    double sigmaDis = 5. * sigma_eta_;
     for (auto &string_i : QCD_string_output_arr_) {
         double mass = string_i[0];
         double eta_l = string_i[11];
@@ -608,45 +600,15 @@ void MakeDensity::output_energyDensity_eta_distribution(
         double EremL = remFrac_l * mass * cosh(y_l);
         double EremR = remFrac_r * mass * cosh(y_r);
 
-        double feCNorm = 0.;
-        double feLNorm = 0.;
-        double feRNorm = 0.;
-        for (int i = 0; i < gridNeta_; i++) {
-            feC_arr[i] = 0.;
-            feL_arr[i] = 0.;
-            feR_arr[i] = 0.;
-            if (eta_arr[i] > eta_l && eta_arr[i] < eta_r) {
-                double y_eta =
-                    (y_l
-                     + (y_r - y_l) / (eta_r - eta_l) * (eta_arr[i] - eta_l));
-                feC_arr[i] = cosh(y_eta);
-            } else if (eta_arr[i] > eta_r && (eta_arr[i] - eta_r) < sigmaDis) {
-                double dis = eta_arr[i] - eta_r;
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_r);
-            } else if (eta_arr[i] < eta_l && (eta_l - eta_arr[i]) < sigmaDis) {
-                double dis = std::abs(eta_arr[i] - eta_l);
-                feC_arr[i] = exp(-dis * dis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            double etaDis = std::abs(eta_arr[i] - eta_r);
-            if (etaDis < sigmaDis) {
-                feR_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_r);
-            }
-            etaDis = std::abs(eta_arr[i] - eta_l);
-            if (etaDis < sigmaDis) {
-                feL_arr[i] =
-                    exp(-etaDis * etaDis / two_sigma_eta_sq) * cosh(y_l);
-            }
-            feCNorm += feC_arr[i];
-            feLNorm += feL_arr[i];
-            feRNorm += feR_arr[i];
-        }
+        double feCNorm, feLNorm, feRNorm;
+        compute_string_eta_profiles(
+            eta_l, eta_r, y_l, y_r, feC_arr, feL_arr, feR_arr, feCNorm, feLNorm,
+            feRNorm);
 
         for (int i = 0; i < gridNeta_; i++) {
             ed_arr[i] +=
-                (Estring / (feCNorm * gridDeta_) * feC_arr[i]
-                 + EremL / (feLNorm * gridDeta_) * feL_arr[i]
-                 + EremR / (feRNorm * gridDeta_) * feR_arr[i]);
+                (Estring / feCNorm * feC_arr[i] + EremL / feLNorm * feL_arr[i]
+                 + EremR / feRNorm * feR_arr[i]);
         }
     }
 

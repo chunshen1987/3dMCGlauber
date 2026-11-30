@@ -421,12 +421,12 @@ void Nucleus::sample_valence_quarks_inside_nucleons(real ecm, int direction) {
                         q = -2.0 / 3.0;  // u-bar quark
                     }
                 } else {
-                    // if nucleon is proton or neutron, define first and
-                    // last quark to be up and down. for middle quark,
-                    // define as up for proton, down for neutron.
+                    // The flavor order must match the triplets written by
+                    // SampleValenceQuarkMetropolis.cpp:
+                    // (d, u, u) for protons and (d, d, u) for neutrons
                     b = baryonTri;
                     if (i == 0) {
-                        q = 2.0 / 3.0;  // u quark
+                        q = -1.0 / 3.0;  // d quark
                     } else if (i == 1) {
                         if (nucleonType == 0) {
                             q = -1.0 / 3.0;  // d quark
@@ -434,7 +434,7 @@ void Nucleus::sample_valence_quarks_inside_nucleons(real ecm, int direction) {
                             q = 2.0 / 3.0;  // u quark
                         }
                     } else if (i == 2) {
-                        q = -1.0 / 3.0;  // d quark
+                        q = 2.0 / 3.0;  // u quark
                     }
                 }
 
@@ -474,7 +474,8 @@ void Nucleus::add_soft_parton_ball(real ecm, int direction) {
             if (N_sea_partons_int == 0) {
                 // when there is not enough energy to add a soft parton
                 // assign the baryon number to a random valence quark hotspot
-                if (baryonInStringJunction_) {
+                // (a dipole has no baryon number)
+                if (A_ > 0 && baryonInStringJunction_) {
                     nucleon_i->get_a_valence_quark(/*add_connection=*/false)
                         ->set_baryon(1.0);
                 }

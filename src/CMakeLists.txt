@@ -70,10 +70,12 @@ if (unittest)
     target_link_libraries (unittest_ParametersMap.e ${libname} ${LIBS})
     add_executable (unittest_Parameters.e Parameters_UnitTest.cpp)
     target_link_libraries (unittest_Parameters.e ${libname} ${LIBS})
+    add_executable (unittest_MakeDensity.e MakeDensity_UnitTest.cpp)
+    target_link_libraries (unittest_MakeDensity.e ${libname} ${LIBS})
     install(TARGETS unittest_CollisionEvent.e unittest_Quark.e
                     unittest_Nucleon.e unittest_Nucleus.e unittest_Particle.e
                     unittest_Util.e unittest_Random.e unittest_ParametersMap.e
-                    unittest_Parameters.e
+                    unittest_Parameters.e unittest_MakeDensity.e
                     ${libname}
             RUNTIME DESTINATION ${CMAKE_HOME_DIRECTORY}/test
             LIBRARY DESTINATION lib

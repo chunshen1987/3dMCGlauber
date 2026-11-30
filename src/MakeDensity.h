@@ -23,6 +23,15 @@ class MakeDensity {
     double sigma_eta_, sigma_x_;
     double stringTransverseShiftFrac_;
 
+    //! Compute the eta_s profiles of a string (C) and of its left and right
+    //! remnants (L, R) on the grid. The norms are the integrals over the full
+    //! eta_s range of the string, which can extend beyond the grid.
+    void compute_string_eta_profiles(
+        const double eta_l, const double eta_r, const double y_l,
+        const double y_r, std::vector<float> &feC_arr,
+        std::vector<float> &feL_arr, std::vector<float> &feR_arr,
+        double &feCNorm, double &feLNorm, double &feRNorm) const;
+
   public:
     MakeDensity() = default;
     ~MakeDensity() {};
