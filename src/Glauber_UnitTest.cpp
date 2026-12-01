@@ -51,3 +51,44 @@ TEST_CASE("Test remnants start at production points of strings") {
     }
     CHECK(n_remnants > 50);
 }
+
+TEST_CASE("Test charges of partons in strings are not put on remnants") {
+    Parameters parameter_list;
+    parameter_list.set_parameter("Projectile", "p");
+    parameter_list.set_parameter("Target", "p");
+    parameter_list.set_parameter("roots", 200.);
+    parameter_list.set_parameter("b_max", 1.);
+    parameter_list.set_parameter("useQuarks", 1);
+    parameter_list.set_parameter("ISBaryonInStringJunction", 1);
+    parameter_list.set_parameter("FSBaryonFluctStringBreaking", 0);
+    parameter_list.set_parameter("FSElectricQFluctStringBreaking", 0);
+    parameter_list.set_parameter("fluct_Nstrings_per_NN_collision", 0);
+    parameter_list.set_parameter("use_roots_distribution", 0);
+    auto ran_gen = std::make_shared<RandomUtil::Random>(23, 0., 1., 1.);
+    Glauber glauber(parameter_list, ran_gen);
+
+    int n_events = 0;
+    while (n_events < 100) {
+        glauber.make_nuclei();
+        if (glauber.make_collision_schedule() == 0) continue;
+        n_events++;
+        REQUIRE(glauber.decide_QCD_strings_production() == 1);
+        glauber.perform_string_production();
+        const auto strings = glauber.get_QCD_strings_output_list();
+        // Each end of the string carries a valence quark (electric charge) or
+        // the soft parton (baryon number).
+        for (int side = 0; side < 2; side++) {
+            const real baryon = strings[0][23 + side];
+            const real charge = strings[0][25 + side];
+            CHECK((std::abs(charge) > 0.1 || std::abs(baryon - 1.) < 1e-12));
+            real total_baryon = 0.;
+            real total_charge = 0.;
+            for (const auto &string_i : strings) {
+                total_baryon += string_i[23 + side];
+                total_charge += string_i[25 + side];
+            }
+            CHECK(total_baryon == doctest::Approx(1.));
+            CHECK(total_charge == doctest::Approx(1.));
+        }
+    }
+}

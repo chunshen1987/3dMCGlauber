@@ -53,18 +53,23 @@ ISBaryonInStringJunction 1           # 1: assign the whole baryon number to the 
                                      # 0: assign fractional baryon numbers to valence quarks
 
 FSBaryonFluctStringBreaking 0        # 0: baryon number assumed to be at string end
+                                     #    it follows its parton: strings if the
+                                     #    parton is in one, otherwise the remnant
                                      # 1: baryon number transported along the string when it breaks
 lambdaB 1.0                          # parameter the controls the strength of the baryon junction stopping
 lambdaBs 0.0                         # the fraction of single-to-double junction stopping
 FSbaryonInStringProb 0.2             # the relative probility to put a baryon charge in the string
                                      # rather than at the wounded nucleon remnant
+                                     # (only with FSBaryonFluctStringBreaking = 1)
 FSElectricQFluctStringBreaking 0     # 0: electric charge number assumed to be at string end
+                                     #    it follows its parton, as above
                                      # 1: electric charge number transported assuming baryon junctions
                                      #    (at smaller x) see arXiv:nucl-th/9602027
 lambdaQ 1.0                          # parameter the controls the strength of the electric charge junction stopping
 lambdaQs 0.0                         # the fraction of single-to-double junction stopping
 FSelectricChargeInStringProb 0.2     # the relative probility to put a electric charge in the string
                                      # rather than at the wounded nucleon remnant
+                                     # (only with FSElectricQFluctStringBreaking = 1)
 
 BG 16.                               # Gaussian width square for sampling the valence quark positions (GeV^2)
 cenMin 0.

@@ -782,7 +782,9 @@ int Glauber::perform_string_production() {
                     real remnant_baryon_number = 0.;
                     real remnant_electricQ_number = 0.;
                     for (auto &proj_q : proj->get_quark_list()) {
-                        if (!proj_q->Q_was_used()) {
+                        // the charges of the partons in strings stay there
+                        if (proj_q->get_number_of_connections() == 0
+                            && !proj_q->Q_was_used()) {
                             proj_q->set_Q_used(true);
                             remnant_baryon_number += proj_q->get_baryon();
                             remnant_electricQ_number += proj_q->get_charge();
@@ -848,7 +850,9 @@ int Glauber::perform_string_production() {
                     real remnant_baryon_number = 0.;
                     real remnant_electricQ_number = 0.;
                     for (auto &targ_q : targ->get_quark_list()) {
-                        if (!targ_q->Q_was_used()) {
+                        // the charges of the partons in strings stay there
+                        if (targ_q->get_number_of_connections() == 0
+                            && !targ_q->Q_was_used()) {
                             targ_q->set_Q_used(true);
                             remnant_baryon_number += targ_q->get_baryon();
                             remnant_electricQ_number += targ_q->get_charge();

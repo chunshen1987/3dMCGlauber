@@ -4,8 +4,8 @@
 
 Which bugs affect runs with `useQuarks=1` (the request wrote `use_quark = 1`; the
 parameter is `useQuarks`)? The main program was reviewed and run. The table
-generators were read but not run. Bugs 1-6 below were fixed afterwards (see
-the "Fixes" sections); results and line numbers elsewhere are for the baseline.
+generators were read but not run. Bugs 1-6 below were fixed and item 7 was changed afterwards
+(see the sections after "Results"); results and line numbers elsewhere are for the baseline.
 
 ## Setup and reproduction
 
@@ -117,7 +117,8 @@ write was discarded and repeated; only complete runs are quoted.
    whose momentum was subtracted from it. Of the charged partons in strings,
    41-50% (48% for Au+Au at 200 GeV) have their charge on the remnant; the same
    holds for the soft parton carrying the baryon number. The sweep predates
-   `70e65e7`, so it may be intended.
+   `70e65e7`. It was intended, for compatibility with the earlier implementation;
+   see "Charges of partons in strings".
 
 8. **Remnant kinematics.** Many remnants are spacelike (|p_z| >= E): 69% of
    Au+Au and 44% of p+p remnants at 200 GeV. They are put at beam rapidity with E
@@ -217,6 +218,41 @@ were not generated.
 The scratch quota ran out again in this round; affected runs were discarded and
 repeated.
 
+## Charges of partons in strings
+
+Item 7 was a modeling choice. The earlier rule gave a parton in k strings its charge
+on a string with probability k/(k+1), the `FS...InStringProb = 1` case of the string
+breaking mode applied to each parton. Compared with `1a5f763`, with a
+`FS...FluctStringBreaking` flag at 0, that charge now follows its parton: a
+[remnant](../src/Glauber.cpp#L785) takes only the charges of partons in no string.
+This was chosen as the more physical picture when the final-state string breaking
+effects are off. With a flag at 1 that charge belongs to the nucleon, so
+`FSbaryonInStringProb` and `FSelectricChargeInStringProb` act as before.
+
+The random draws are the same, so old and new events are paired. In 14 runs (seed
+81; Au+Au at 3, 7.7, and 200 GeV, Pb+Pb at 5.02 TeV, O+O, d+Au, p+p, dipole+Au,
+`N_sea_partons=2.957`, `ISBaryonInStringJunction=0`, and the flags) only the charge
+columns of the string files change. With only `FSBaryon...` at 1 the baryon columns
+do not change, with only `FSElectricQ...` at 1 the electric ones do not, and with
+both, or `useQuarks=0`, nothing does. Baryon number and charge are conserved in
+every event. The remnants' share of the baryon number goes from 0.69 to 0.38 for
+Au+Au at 200 GeV.
+
+Net-baryon and net-charge densities per unit eta_s, averaged over the bins with
+|eta_s| < 1, seeds 1-4, with paired standard errors; energy profiles are identical:
+
+| System | Events | nB old | nB new | change | nQ old | nQ new | change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Au+Au 7.7 GeV | 1200 | 41.37 | 43.21 | 1.85 +- 0.06 | 16.39 | 16.97 | 0.58 +- 0.02 |
+| Au+Au 19.6 GeV | 1200 | 21.88 | 28.16 | 6.28 +- 0.20 | 7.67 | 9.04 | 1.37 +- 0.05 |
+| Au+Au 200 GeV | 2000 | 1.715 | 3.101 | 1.386 +- 0.039 | 0.105 | 0.162 | 0.057 +- 0.005 |
+| O+O 200 GeV | 8000 | 0.113 | 0.219 | 0.106 +- 0.002 | 0.0015 | 0.0033 | 0.0018 +- 0.0004 |
+| Pb+Pb 5.02 TeV | 600 | 0.210 | 0.324 | 0.114 +- 0.009 | 0.0144 | 0.0231 | 0.0087 +- 0.0026 |
+
+These are for the [input](../input) parameters, which were not refitted, and were
+not compared with data. The new p+p test in `Glauber_UnitTest.cpp` fails on
+`1a5f763` (101 of 200 string ends had no charge); all eleven test executables pass.
+
 ## Validation and limitations
 
 - Hadronic systems conserve baryon number, charge, and energy per event within
@@ -237,5 +273,5 @@ repeated.
   evolution modes 1-3, and loss methods 1-3 completed with no assert failure.
 - Not run: polarized deuterons, configuration files, `use_roots_distribution`,
   centrality calibration, and table regeneration. One compiler and machine. No comparison with data was made.
-- The behavior in 7 and 8 and the possible NaN under "Not observed" are not
+- The behavior in 8 and the possible NaN under "Not observed" are not
   changed.
