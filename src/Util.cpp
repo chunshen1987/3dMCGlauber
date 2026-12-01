@@ -2,6 +2,8 @@
 
 #include "Util.h"
 
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,19 @@ vector<string> parse_a_line(string line, string delimiter) {
         word_list.push_back(line);
     }
     return (word_list);
+}
+
+string get_valence_quark_table_name(string nucleon, int A, double Q2) {
+    std::ostringstream Q2_label;
+    Q2_label << std::setprecision(10) << Q2;
+    string name = "tables/" + nucleon + "_valence_quark_samples";
+    if (A == 197) {
+        name += "_NPDFAu";
+    } else if (A == 208) {
+        name += "_NPDFPb";
+    }
+    if (Q2_label.str() != "1") name += "_Q2_" + Q2_label.str();
+    return (name + ".dat");
 }
 
 }  // namespace StringUtility

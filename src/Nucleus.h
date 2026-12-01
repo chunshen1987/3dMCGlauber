@@ -29,7 +29,7 @@ class Nucleus {
     WoodsSaxonParam WS_param_vec;  // rho, w, R, a, beta2, beta3, beta4, gamma
     real d_min_;                   // minimum distance between nucleons
     bool sample_valence_quarks;
-    real Q2;  // Q2 when sampling valence quark
+    real Q2_;  // the scale of the valence quark samples [GeV^2]
     real BG_;
 
     std::vector<std::shared_ptr<Nucleon>> nucleon_list_;
@@ -80,7 +80,6 @@ class Nucleus {
     }
     void setPolJz(int Jz) { polJz_ = Jz; }
 
-    void set_valence_quark_Q2(real Q2_q) { Q2 = Q2_q; }
     //! This function set Woods-Saxon parameters based on the nucleus name
     void set_nucleus_parameters(std::string nucleus_name);
     void set_woods_saxon_parameters(

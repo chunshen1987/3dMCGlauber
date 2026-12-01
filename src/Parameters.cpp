@@ -46,7 +46,7 @@ int Parameters::get_use_quarks() const {
 
 real Parameters::get_quarks_Q2() const {
     real Q2 = static_cast<real>(get_param_double("Q2", 1.));
-    assert(Q2 >= 0.);
+    assert(Q2 > 0.);
     return (Q2);
 }
 

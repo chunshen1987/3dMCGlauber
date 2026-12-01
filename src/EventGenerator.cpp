@@ -23,7 +23,7 @@ namespace MCGlb {
 
 namespace {
 
-constexpr char minBiasTableVersion[] = "# 3dMCGlauber minimum-bias Nstrings v1";
+constexpr char minBiasTableVersion[] = "# 3dMCGlauber minimum-bias Nstrings v2";
 
 std::string minBiasTableParameters(
     const Parameters& parameters, real collisionEnergy) {

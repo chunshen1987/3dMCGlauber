@@ -5,10 +5,11 @@
 #include <array>
 #include <iostream>
 #include <memory>
-#include <sstream>
+#include <string>
 
 #include "LHAPDF/LHAPDF.h"
 #include "Random.h"
+#include "Util.h"
 #include "eps09.h"
 
 using RandomUtil::Random;
@@ -29,12 +30,11 @@ typedef struct {
 
 double sample_a_u_quark_momentum_fraction(
     const bool flag_NPDF, const shared_ptr<LHAPDF::PDF> pdf,
-    const shared_ptr<Random> ran_gen_ptr, const double A) {
+    const shared_ptr<Random> ran_gen_ptr, const double A, const double Q2) {
     double x;
     double xfu, xfubar, tmp, correction;
     double ruv = 1.;
     double rdv = 1.;
-    const double Q2 = 1.;
     do {
         x = ran_gen_ptr->rand_uniform();
         if (flag_NPDF) {
@@ -52,12 +52,11 @@ double sample_a_u_quark_momentum_fraction(
 
 double sample_a_d_quark_momentum_fraction(
     const bool flag_NPDF, const shared_ptr<LHAPDF::PDF> pdf,
-    const shared_ptr<Random> ran_gen_ptr, const double A) {
+    const shared_ptr<Random> ran_gen_ptr, const double A, const double Q2) {
     double x;
     double xfd, xfdbar, tmp, correction;
     double ruv = 1.;
     double rdv = 1.;
-    const double Q2 = 1.;
     do {
         x = ran_gen_ptr->rand_uniform();
         if (flag_NPDF) {
@@ -181,6 +180,14 @@ int main(int argc, char *argv[]) {
     if (argc > 1) {
         A = std::stoi(*(argv + 1));
     }
+    double Q2 = 1.;  // GeV^2
+    if (argc > 2) {
+        Q2 = std::stod(*(argv + 2));
+    }
+    if (!(Q2 > 0.)) {
+        std::cout << "Q2 must be positive, exiting ... " << std::endl;
+        return 1;
+    }
     // define nuclear pdf
     bool flag_NPDF = false;
     if (A == 197 || A == 208) flag_NPDF = true;
@@ -204,9 +211,9 @@ int main(int argc, char *argv[]) {
         array<double, number_of_quarks> u_x;
         for (int iq = 0; iq < number_of_quarks; iq++) {
             d_x[iq] = sample_a_d_quark_momentum_fraction(
-                flag_NPDF, pdf, ran_gen_ptr, A);
+                flag_NPDF, pdf, ran_gen_ptr, A, Q2);
             u_x[iq] = sample_a_u_quark_momentum_fraction(
-                flag_NPDF, pdf, ran_gen_ptr, A);
+                flag_NPDF, pdf, ran_gen_ptr, A, Q2);
         }
         proton_quark_samples[i].Xarr[0] = d_x[0];
         proton_quark_samples[i].Xarr[1] = u_x[0];
@@ -258,17 +265,10 @@ int main(int argc, char *argv[]) {
               << ", <sum_x> = " << proton_total_score << std::endl;
 
     // output to file in binary
-    std::stringstream of_p_name;
-    of_p_name << "tables/proton_valence_quark_samples";
-    if (A == 197) {
-        of_p_name << "_NPDFAu.dat";
-    } else if (A == 208) {
-        of_p_name << "_NPDFPb.dat";
-    } else {
-        of_p_name << ".dat";
-    }
+    const auto of_p_name =
+        StringUtility::get_valence_quark_table_name("proton", A, Q2);
     std::ofstream of_p(
-        of_p_name.str().c_str(),
+        of_p_name.c_str(),
         std::ios::out | std::ios::binary | std::ofstream::app);
     for (const auto triplet_i : proton_quark_samples) {
         if (triplet_i.score < 1.) {
@@ -313,17 +313,10 @@ int main(int argc, char *argv[]) {
     std::cout << "neutron iter = " << iter
               << ": nviolations = " << neutron_nviolations
               << ", <sum_x> = " << neutron_total_score << std::endl;
-    std::stringstream of_n_name;
-    of_n_name << "tables/neutron_valence_quark_samples";
-    if (A == 197) {
-        of_n_name << "_NPDFAu.dat";
-    } else if (A == 208) {
-        of_n_name << "_NPDFPb.dat";
-    } else {
-        of_n_name << ".dat";
-    }
+    const auto of_n_name =
+        StringUtility::get_valence_quark_table_name("neutron", A, Q2);
     std::ofstream of_n(
-        of_n_name.str().c_str(),
+        of_n_name.c_str(),
         std::ios::out | std::ios::binary | std::ofstream::app);
     for (const auto triplet_i : neutron_quark_samples) {
         if (triplet_i.score < 1.) {

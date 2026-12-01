@@ -139,11 +139,6 @@ Glauber::Glauber(
         }
     }
 
-    if (sample_valence_quark) {
-        projectile->set_valence_quark_Q2(parameter_list.get_quarks_Q2());
-        target->set_valence_quark_Q2(parameter_list.get_quarks_Q2());
-    }
-
     yloss_param_slope = parameter_list.get_yloss_param_slope();
     real alpha1 = parameter_list.get_yloss_param_alpha1();
     real alpha2 = parameter_list.get_yloss_param_alpha2();
@@ -690,6 +685,10 @@ int Glauber::perform_string_production() {
                 // update the collision schedule
                 update_momentum(proj, -1e-3 * proj->get_rapidity());
                 update_momentum(targ, 1e-3 * targ->get_rapidity());
+                // record the freeze-out space-time position for the remnants
+                // of the colliding nucleons at their last produced strings
+                proj->set_remnant_x_frez(proj->get_x());
+                targ->set_remnant_x_frez(targ->get_x());
                 update_momentum_quark(proj_q, -y_shift);
                 update_momentum_quark(targ_q, y_shift);
             }
@@ -1086,25 +1085,6 @@ int Glauber::perform_string_production() {
     for (std::vector<QCDString>::reverse_iterator it = QCD_string_list.rbegin();
          it != QCD_string_list.rend(); ++it) {
         if (sample_valence_quark) {
-            // record the freeze-out space-time position for the remnant of
-            // the collding nucleons at their last produced strings
-            auto proj_n = it->get_proj();
-            SpatialVec x_frez_proj = {0., 0., 0., 0.};
-            SpatialVec x_frez_targ = {0., 0., 0., 0.};
-            if (!proj_n->is_remnant_set()) {
-                proj_n->set_remnant(true);
-                auto x_frez = proj_n->get_x();
-                x_frez_proj = x_frez;
-                proj_n->set_remnant_x_frez(x_frez);
-            }
-            auto targ_n = it->get_targ();
-            if (!targ_n->is_remnant_set()) {
-                targ_n->set_remnant(true);
-                auto x_frez = targ_n->get_x();
-                x_frez_targ = x_frez;
-                targ_n->set_remnant_x_frez(x_frez);
-            }
-
             // set flags for quark remnants at their last connected strings
             auto proj_q = it->get_proj_q();
             if (!proj_q->is_remnant_set()) {

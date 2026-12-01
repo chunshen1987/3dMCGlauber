@@ -78,3 +78,16 @@ TEST_CASE("Test parse_a_line_with_ignore") {
     word_list1 = StringUtility::parse_a_line("      #three   ", " ", "#");
     CHECK(word_list1.size() == 0);
 }
+
+TEST_CASE("Test valence quark table names") {
+    using StringUtility::get_valence_quark_table_name;
+    const std::string p = "tables/proton_valence_quark_samples";
+    CHECK(get_valence_quark_table_name("proton", 1, 1.) == p + ".dat");
+    CHECK(get_valence_quark_table_name("proton", 16, 1.) == p + ".dat");
+    CHECK(get_valence_quark_table_name("proton", 197, 1.) == p + "_NPDFAu.dat");
+    CHECK(get_valence_quark_table_name("proton", 208, 1.) == p + "_NPDFPb.dat");
+    CHECK(get_valence_quark_table_name("proton", 1, 4.) == p + "_Q2_4.dat");
+    CHECK(
+        get_valence_quark_table_name("neutron", 197, 2.5)
+        == "tables/neutron_valence_quark_samples_NPDFAu_Q2_2.5.dat");
+}

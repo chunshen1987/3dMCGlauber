@@ -754,3 +754,28 @@ TEST_CASE("Test the dipole has no baryon number") {
     }
     CHECK(n_without_soft_parton > 0);
 }
+
+TEST_CASE("Test the number of valence quark samples matches the tables") {
+    auto ran_gen_ptr = std::make_shared<RandomUtil::Random>(23, 0., 1.);
+    Parameters parameter_list;
+    // do not read in the tables in the constructor
+    parameter_list.set_parameter("useQuarks", 0);
+    const auto table_size = [](const std::string &filename, int n_quarks) {
+        std::ifstream file(
+            filename, std::ios::binary | std::ios::ate | std::ios::in);
+        REQUIRE(file.good());
+        return (
+            static_cast<int>(file.tellg())
+            / static_cast<int>(n_quarks * sizeof(float)));
+    };
+    Nucleus proton("p", ran_gen_ptr, parameter_list);
+    CHECK(
+        proton.readin_valence_quark_samples()
+        == std::min(
+            table_size("tables/proton_valence_quark_samples.dat", 3),
+            table_size("tables/neutron_valence_quark_samples.dat", 3)));
+    Nucleus dipole("dipole", ran_gen_ptr, parameter_list);
+    CHECK(
+        dipole.readin_valence_quark_samples()
+        == table_size("tables/dipole_valence_quark_samples.dat", 2));
+}

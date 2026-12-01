@@ -4,8 +4,8 @@
 
 Which bugs affect runs with `useQuarks=1` (the request wrote `use_quark = 1`; the
 parameter is `useQuarks`)? The main program was reviewed and run. The table
-generators were read but not run. Bugs 1-3 below were fixed afterwards (see
-"Fixes"); results and line numbers elsewhere are for the baseline.
+generators were read but not run. Bugs 1-6 below were fixed afterwards (see
+the "Fixes" sections); results and line numbers elsewhere are for the baseline.
 
 ## Setup and reproduction
 
@@ -148,7 +148,7 @@ write was discarded and repeated; only complete runs are quoted.
   event energy. The grid itself is unchanged.
 
 New unit tests (`Nucleus_UnitTest.cpp`, `MakeDensity_UnitTest.cpp`) cover each fix
-and fail on the baseline source. All ten test executables pass.
+and fail on the baseline source. All ten test executables passed.
 
 Old and new builds (default CMake flags, asserts on) were compared with seed 61,
 batch and string output. "Inside" counts events with every end at least 2.5 units
@@ -172,6 +172,51 @@ to 0 at 5.02 TeV and from 318 to 0 at 13 TeV. At 100 TeV (12 p+p events) the 1D,
 is 0 in every event at 200, 20, and 5 GeV (300, 300, and 500 events). Sanitizer
 runs of the new test, p+p at 13 TeV, and dipole+Au are clean.
 
+## Fixes for bugs 4-6
+
+Compared with `a0aaf6b`, which has the fixes for bugs 1-3. Default CMake flags.
+
+- **Extra sample (4).** The tables are read entry by entry, so only complete
+  entries are kept; an empty table stops the run. Sample counts are now 100,000
+  and 199,992 (dipole). Every sample index changes, so events for a given seed
+  differ from earlier revisions. O+O at 200 GeV, 2000 events for each of seeds 1-4,
+  old and new: Nstrings/Npart 0.9099 and 0.9076 (difference -0.0023 +- 0.0041),
+  (dE/deta at eta_s = 0)/Npart 1.2956 and 1.2938 GeV (-0.0019 +- 0.0080).
+- **Q2 (5).** `Metropolis.e A Q2` takes the scale in GeV^2 (default 1). `Q2 != 1`
+  uses `tables/*_valence_quark_samples[_NPDFAu|_NPDFPb]_Q2_<Q2>.dat`, generated if
+  missing. The names without a label are the Q2 = 1 tables, which are unchanged.
+  Dipole tables do not depend on Q2. `Q2` must be positive. CT10nnlo has
+  Qmin = 1.3 GeV, so Q2 < 1.69 (including the default) is extrapolated, and EPS09
+  is frozen there. Free-nucleon means for proton columns (d, u, u): 0.285, 0.313,
+  0.313 at Q2 = 1 (tracked), 0.263, 0.288, 0.289 at 4, and 0.230, 0.253, 0.253 at
+  100; the fall with Q2 is as expected from evolution. At Q2 = 10 the Au table is
+  3-4% below the free one, the same as the tracked Q2 = 1 tables. p+p runs with
+  Q2 = 4 generate once, then repeat identically from the cache; without
+  `Metropolis.e` they exit with status 1; returning to Q2 = 1 reproduces the first
+  output.
+  The minimum-bias table version is now v2, because cached v1 tables with
+  `Q2 != 1` were made with the Q2 = 1 samples. A v1 header is rejected and
+  regenerated (p+p, 0-50%).
+- **Remnant position (6).** It is stored when a string is made, so the last string
+  of the nucleon sets it. To keep the same events, the new build read tables
+  padded with one zero entry. Normal string rows are identical for Au+Au (7.7 and
+  200 GeV), Pb+Pb (5.02 TeV), and dipole+Au (20 GeV). In remnant rows only tau_0,
+  the spacetime rapidities, and the placeholder columns of the free end (which copy
+  its spacetime rapidity) change. Mean tau_0 (fm): 2.712 to 1.919, 0.099 to 0.071,
+  0.0042 to 0.0029, and 0.260 to 0.023.
+
+New tests: `Glauber_UnitTest.cpp` (every remnant starts at the production point of a
+string; O+O, 7.7 GeV) and the table size, which both fail on `a0aaf6b`, and table
+names. All eleven test executables pass; the Glauber test and the table, clone, and
+flavor tests are clean under address and undefined-behavior sanitizers. With the new build and real tables,
+Au+Au (3, 200 GeV), O+O, Pb+Pb (5.02 TeV), p+p (13 TeV), dipole+Au, and Au+Au with
+both `FS` flags conserve baryon number, charge, and energy with no NaN. Au tables at
+Q2 = 1 were not regenerated to completion (stopped after 400 s), and the Pb tables
+were not generated.
+
+The scratch quota ran out again in this round; affected runs were discarded and
+repeated.
+
 ## Validation and limitations
 
 - Hadronic systems conserve baryon number, charge, and energy per event within
@@ -192,6 +237,5 @@ runs of the new test, p+p at 13 TeV, and dipole+Au are clean.
   evolution modes 1-3, and loss methods 1-3 completed with no assert failure.
 - Not run: polarized deuterons, configuration files, `use_roots_distribution`,
   centrality calibration, and table regeneration. One compiler and machine. No comparison with data was made.
-- Bugs 4-6 and the behavior in 7 and 8 are not changed. The patches used for 4 and
-  6 are tests of the cause, not reviewed fixes; fixing either changes physics
-  output, and 4 also changes the random-number use.
+- The behavior in 7 and 8 and the possible NaN under "Not observed" are not
+  changed.

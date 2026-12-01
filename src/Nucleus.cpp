@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "PhysConsts.h"
+#include "Util.h"
 #include "eps09.h"
 
 using std::cout;
@@ -44,6 +45,7 @@ Nucleus::Nucleus(
     if (parameter_list_.get_use_quarks() > 0) {
         sample_valence_quarks = true;
     }
+    Q2_ = parameter_list_.get_quarks_Q2();
     if (sample_valence_quarks) {
         number_of_valence_quark_samples_ = readin_valence_quark_samples();
     }
@@ -588,61 +590,44 @@ real Nucleus::hulthen_function_CDF(real r) const {
 }
 
 int Nucleus::readin_valence_quark_samples() {
-    std::stringstream of_p_name, of_n_name, of_dipole_name;
+    std::stringstream of_dipole_name;
     int size;
     if (A_ > 0) {
         // for nucleon or nucleus
-        of_p_name << "tables/proton_valence_quark_samples";
-        of_n_name << "tables/neutron_valence_quark_samples";
-        if (A_ == 197) {
-            of_p_name << "_NPDFAu.dat";
-            of_n_name << "_NPDFAu.dat";
-        } else if (A_ == 208) {
-            of_p_name << "_NPDFPb.dat";
-            of_n_name << "_NPDFPb.dat";
-        } else {
-            of_p_name << ".dat";
-            of_n_name << ".dat";
-        }
-        std::ifstream of_p_test(of_p_name.str().c_str(), std::ios::binary);
-        std::ifstream of_n_test(of_n_name.str().c_str(), std::ios::binary);
+        const auto of_p_name =
+            StringUtility::get_valence_quark_table_name("proton", A_, Q2_);
+        const auto of_n_name =
+            StringUtility::get_valence_quark_table_name("neutron", A_, Q2_);
+        std::ifstream of_p_test(of_p_name.c_str(), std::ios::binary);
+        std::ifstream of_n_test(of_n_name.c_str(), std::ios::binary);
         if (!of_p_test.good() || !of_n_test.good()) {
-            std::cout << "Generating files " << of_p_name.str() << " and "
-                      << of_n_name.str() << std::endl;
+            std::cout << "Generating files " << of_p_name << " and "
+                      << of_n_name << std::endl;
             std::stringstream command;
-            command << "./Metropolis.e " << A_;
+            command << "./Metropolis.e " << A_ << " " << std::setprecision(10)
+                    << Q2_;
             system_status_ = std::system(command.str().c_str());
         } else {
             of_p_test.close();
             of_n_test.close();
         }
 
-        std::ifstream of_p(of_p_name.str().c_str(), std::ios::binary);
-        std::ifstream of_n(of_n_name.str().c_str(), std::ios::binary);
+        std::ifstream of_p(of_p_name.c_str(), std::ios::binary);
+        std::ifstream of_n(of_n_name.c_str(), std::ios::binary);
         if (!of_p.good() || !of_n.good()) {
-            std::cout << "Can not generate " << of_p_name.str() << " or/and "
-                      << of_n_name.str() << std::endl;
+            std::cout << "Can not generate " << of_p_name << " or/and "
+                      << of_n_name << std::endl;
             std::cout << "Please check, exiting ... " << std::endl;
             exit(1);
         }
-        while (!of_p.eof()) {
-            std::array<float, 3> x_array;
-            for (int ii = 0; ii < 3; ii++) {
-                float temp = 0.;
-                of_p.read(reinterpret_cast<char *>(&temp), sizeof(float));
-                x_array[ii] = temp;
-            }
-            proton_valence_quark_x_->push_back(x_array);
+        std::array<float, 3> x_p;
+        while (of_p.read(reinterpret_cast<char *>(x_p.data()), sizeof(x_p))) {
+            proton_valence_quark_x_->push_back(x_p);
         }
         of_p.close();
-        while (!of_n.eof()) {
-            std::array<float, 3> x_array;
-            for (int ii = 0; ii < 3; ii++) {
-                float temp = 0.;
-                of_n.read(reinterpret_cast<char *>(&temp), sizeof(float));
-                x_array[ii] = temp;
-            }
-            neutron_valence_quark_x_->push_back(x_array);
+        std::array<float, 3> x_n;
+        while (of_n.read(reinterpret_cast<char *>(x_n.data()), sizeof(x_n))) {
+            neutron_valence_quark_x_->push_back(x_n);
         }
         of_n.close();
         size = std::min(
@@ -668,17 +653,18 @@ int Nucleus::readin_valence_quark_samples() {
             std::cout << "Please check, exiting ... " << std::endl;
             exit(1);
         }
-        while (!of_dipole.eof()) {
-            std::array<float, 2> x_array;
-            for (int ii = 0; ii < 2; ii++) {
-                float temp = 0.;
-                of_dipole.read(reinterpret_cast<char *>(&temp), sizeof(float));
-                x_array[ii] = temp;
-            }
-            dipole_valence_quark_x_->push_back(x_array);
+        std::array<float, 2> x_dipole;
+        while (of_dipole.read(
+            reinterpret_cast<char *>(x_dipole.data()), sizeof(x_dipole))) {
+            dipole_valence_quark_x_->push_back(x_dipole);
         }
         of_dipole.close();
         size = dipole_valence_quark_x_->size();
+    }
+    if (size == 0) {
+        std::cout << "The valence quark tables for " << name
+                  << " are empty, exiting ... " << std::endl;
+        exit(1);
     }
     return (size);
 }
