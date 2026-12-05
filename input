@@ -70,6 +70,14 @@ lambdaQs 0.0                         # the fraction of single-to-double junction
 FSelectricChargeInStringProb 0.2     # the relative probility to put a electric charge in the string
                                      # rather than at the wounded nucleon remnant
                                      # (only with FSElectricQFluctStringBreaking = 1)
+baryon_rest_mass 0.                  # rest mass per unit baryon charge [GeV] in the energy
+                                     # profiles of MakeDensity (1D, 2D, 3D, eccentricities); 0: off
+                                     # a baryon charge B at rapidity y_B takes up to
+                                     # |B| baryon_rest_mass cosh(y_B) from its own string row
+                                     # (remnant at its end, string, other remnant) and deposits it
+                                     # at its eta_s, at the transverse position of the string's
+                                     # energy there; the row's energy is unchanged; string files
+                                     # are not changed
 
 BG 16.                               # Gaussian width square for sampling the valence quark positions (GeV^2)
 cenMin 0.

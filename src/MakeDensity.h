@@ -22,6 +22,32 @@ class MakeDensity {
     double gridXSize_, gridYSize_, gridEtaSize_;
     double sigma_eta_, sigma_x_;
     double stringTransverseShiftFrac_;
+    double baryonRestMass_ = 0.;  // [GeV], 0: no rest mass for baryons
+
+    //! Energies of the sources of one string row [GeV]: the string centre
+    //! (C), the left and right remnants (L, R), and the sources that carry
+    //! the rest mass of the left and right baryon charges (BL, BR).
+    struct StringEnergies {
+        double C, L, R, BL, BR;
+    };
+
+    //! Split the energy of a string row into its sources. With
+    //! baryonRestMass_ > 0, a baryon charge B with rapidity y_B takes up to
+    //! |B| baryonRestMass_ cosh(y_B) from its own row: first from the remnant
+    //! at its end, then from the string centre, then from the other remnant.
+    //! Nothing is taken from other rows, so the row's energy is unchanged.
+    //! The baryon's source is put at eta_s_baryon and at the string's
+    //! transverse position there (string_transverse_position).
+    StringEnergies split_string_energy(const std::vector<real> &row) const;
+
+    //! Transverse position [fm] of a string row's centre line at eta_s, where
+    //! the energy profiles put the string's energy (x_perp, shifted toward
+    //! the ends with stringTransverseShiftFrac_). Baryon charges are put
+    //! there, so a baryon on a string is where the string's energy is.
+    //! Remnant rows have x_perp = x_l = x_r.
+    void string_transverse_position(
+        const std::vector<real> &row, const double eta, double &xT,
+        double &yT) const;
 
     //! Compute the eta_s profiles of a string (C) and of its left and right
     //! remnants (L, R) on the grid. The norms are the integrals over the full
@@ -31,6 +57,11 @@ class MakeDensity {
         const double y_r, std::vector<float> &feC_arr,
         std::vector<float> &feL_arr, std::vector<float> &feR_arr,
         double &feCNorm, double &feLNorm, double &feRNorm) const;
+
+    //! Compute the Gaussian eta_s profile of a point source on the grid and
+    //! its norm over the full eta_s range, which can extend beyond the grid.
+    void compute_point_eta_profile(
+        const double eta_c, std::vector<float> &f_arr, double &fNorm) const;
 
   public:
     MakeDensity() = default;
@@ -52,6 +83,12 @@ class MakeDensity {
 
     void setStringTransShiftFrac(double stringTransverseShiftFrac) {
         stringTransverseShiftFrac_ = stringTransverseShiftFrac;
+    }
+
+    //! Rest mass [GeV] per unit baryon charge in the energy profiles
+    //! (0: off). See split_string_energy.
+    void setBaryonRestMass(double baryonRestMass) {
+        baryonRestMass_ = baryonRestMass;
     }
 
     void set_1D_grid_info(int gridNx, double gridDx) {

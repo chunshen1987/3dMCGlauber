@@ -75,6 +75,88 @@ void MakeDensity::compute_string_eta_profiles(
     feRNorm *= gridDeta_;
 }
 
+void MakeDensity::compute_point_eta_profile(
+    const double eta_c, std::vector<float> &f_arr, double &fNorm) const {
+    const double two_sigma_eta_sq = 2. * sigma_eta_ * sigma_eta_;
+    const double sigmaDisEta = 5. * sigma_eta_;
+    int iMin = 0;
+    int iMax = gridNeta_ - 1;
+    if (std::isfinite(eta_c)) {
+        iMin = std::min(
+            iMin, static_cast<int>(std::floor(
+                      (eta_c - sigmaDisEta + gridEtaSize_ / 2.) / gridDeta_)));
+        iMax = std::max(
+            iMax, static_cast<int>(std::ceil(
+                      (eta_c + sigmaDisEta + gridEtaSize_ / 2.) / gridDeta_)));
+    }
+    fNorm = 0.;
+    for (int i = iMin; i <= iMax; i++) {
+        const float eta = -gridEtaSize_ / 2. + i * gridDeta_;
+        const double etaDis = std::abs(eta - eta_c);
+        float f = 0.;
+        if (etaDis < sigmaDisEta) {
+            f = exp(-etaDis * etaDis / two_sigma_eta_sq);
+        }
+        fNorm += f;
+        if (i >= 0 && i < gridNeta_) f_arr[i] = f;
+    }
+    fNorm *= gridDeta_;
+}
+
+void MakeDensity::string_transverse_position(
+    const std::vector<real> &row, const double eta, double &xT,
+    double &yT) const {
+    const double eta_l = row[11];
+    const double eta_r = row[12];
+    double etaFrac = (eta - eta_l) / (eta_r - eta_l + 1e-16);
+    etaFrac = std::max(0., std::min(1., etaFrac));
+    xT =
+        (row[5]
+         + stringTransverseShiftFrac_ * (0.5 - etaFrac) * (row[7] - row[9])
+               / 2.);
+    yT =
+        (row[6]
+         + stringTransverseShiftFrac_ * (0.5 - etaFrac) * (row[8] - row[10])
+               / 2.);
+}
+
+MakeDensity::StringEnergies MakeDensity::split_string_energy(
+    const std::vector<real> &row) const {
+    const double mass = row[0];
+    const double y_l = row[13];
+    const double y_r = row[14];
+    StringEnergies e;
+    e.C = mass * (cosh(row[17]) + cosh(row[18]) - cosh(y_l) - cosh(y_r));
+    e.L = row[15] * mass * cosh(y_l);
+    e.R = row[16] * mass * cosh(y_r);
+    e.BL = 0.;
+    e.BR = 0.;
+    if (baryonRestMass_ <= 0.) return (e);
+
+    // take up to need from the source, never leaving it negative
+    const auto take = [](double &source, double &need) {
+        const double t = std::max(0., std::min(source, need));
+        source -= t;
+        need -= t;
+        return (t);
+    };
+    const double B_l = row[23];
+    if (B_l != 0.) {
+        double need = std::abs(B_l) * baryonRestMass_ * cosh(row[21]);
+        e.BL += take(e.L, need);
+        e.BL += take(e.C, need);
+        e.BL += take(e.R, need);
+    }
+    const double B_r = row[24];
+    if (B_r != 0.) {
+        double need = std::abs(B_r) * baryonRestMass_ * cosh(row[22]);
+        e.BR += take(e.R, need);
+        e.BR += take(e.C, need);
+        e.BR += take(e.L, need);
+    }
+    return (e);
+}
+
 void MakeDensity::compute_energyDensity_3D_distribution(
     std::vector<float> &x_arr, std::vector<float> &y_arr,
     std::vector<float> &eta_arr, std::vector<float> &ed_arr) const {
@@ -91,6 +173,7 @@ void MakeDensity::compute_energyDensity_3D_distribution(
     std::vector<float> feC_arr(gridNeta_, 0.);
     std::vector<float> feL_arr(gridNeta_, 0.);
     std::vector<float> feR_arr(gridNeta_, 0.);
+    std::vector<float> fb_arr(gridNeta_, 0.);
     for (int i = 0; i < gridNx_; i++) {
         x_arr[i] = -gridXSize_ / 2. + i * gridDx_;
     }
@@ -105,7 +188,6 @@ void MakeDensity::compute_energyDensity_3D_distribution(
     double sigmaDisXsq = 25. * sigma_x_ * sigma_x_;
     double normX = 1. / (2. * M_PI * sigma_x_ * sigma_x_);
     for (auto &string_i : QCD_string_output_arr_) {
-        double mass = string_i[0];
         double xPerpC = string_i[5];
         double yPerpC = string_i[6];
         double xPerpL = string_i[7];
@@ -116,20 +198,40 @@ void MakeDensity::compute_energyDensity_3D_distribution(
         double eta_r = string_i[12];
         double y_l = string_i[13];
         double y_r = string_i[14];
-        double remFrac_l = string_i[15];
-        double remFrac_r = string_i[16];
-        double y_i_l = string_i[17];
-        double y_i_r = string_i[18];
-
-        double Estring =
-            mass * (cosh(y_i_l) + cosh(y_i_r) - cosh(y_l) - cosh(y_r));
-        double EremL = remFrac_l * mass * cosh(y_l);
-        double EremR = remFrac_r * mass * cosh(y_r);
+        const auto energies = split_string_energy(string_i);
+        double Estring = energies.C;
+        double EremL = energies.L;
+        double EremR = energies.R;
 
         double feCNorm, feLNorm, feRNorm;
         compute_string_eta_profiles(
             eta_l, eta_r, y_l, y_r, feC_arr, feL_arr, feR_arr, feCNorm, feLNorm,
             feRNorm);
+
+        // sources of the baryon rest mass, at the baryon's position
+        // (eta_s_baryon, on the string's centre line)
+        const double EbaryonLR[2] = {energies.BL, energies.BR};
+        for (int side = 0; side < 2; side++) {
+            const double Eb = EbaryonLR[side];
+            if (Eb <= 0.) continue;
+            double fbNorm;
+            compute_point_eta_profile(string_i[19 + side], fb_arr, fbNorm);
+            double xb, yb;
+            string_transverse_position(string_i, string_i[19 + side], xb, yb);
+            for (int i = 0; i < gridNx_; i++) {
+                for (int j = 0; j < gridNy_; j++) {
+                    double rDisSq =
+                        ((x_arr[i] - xb) * (x_arr[i] - xb)
+                         + (y_arr[j] - yb) * (y_arr[j] - yb));
+                    if (rDisSq >= sigmaDisXsq) continue;
+                    double fx = normX * exp(-rDisSq / two_sigma_x_sq);
+                    for (int k = 0; k < gridNeta_; k++) {
+                        ed_arr[getIdx3D(i, j, k)] +=
+                            Eb / fbNorm * fb_arr[k] * fx;
+                    }
+                }
+            }
+        }
 
         for (int k = 0; k < gridNeta_; k++) {
             double etaFrac = (eta_arr[k] - eta_l) / (eta_r - eta_l + 1e-16);
@@ -486,6 +588,7 @@ void MakeDensity::output_energyDensity_xeta_distribution(
     std::vector<float> feC_arr(gridNeta_, 0.);
     std::vector<float> feL_arr(gridNeta_, 0.);
     std::vector<float> feR_arr(gridNeta_, 0.);
+    std::vector<float> fb_arr(gridNeta_, 0.);
     for (int i = 0; i < gridNeta_; i++) {
         eta_arr[i] = -gridEtaSize_ / 2. + i * gridDeta_;
     }
@@ -497,7 +600,6 @@ void MakeDensity::output_energyDensity_xeta_distribution(
     double sigmaDisX = 5. * sigma_x_;
     double normX = 1. / (sqrt(2. * M_PI) * sigma_x_);
     for (auto &string_i : QCD_string_output_arr_) {
-        double mass = string_i[0];
         double xPerpC = string_i[5];
         double xPerpL = string_i[7];
         double xPerpR = string_i[9];
@@ -505,15 +607,10 @@ void MakeDensity::output_energyDensity_xeta_distribution(
         double eta_r = string_i[12];
         double y_l = string_i[13];
         double y_r = string_i[14];
-        double remFrac_l = string_i[15];
-        double remFrac_r = string_i[16];
-        double y_i_l = string_i[17];
-        double y_i_r = string_i[18];
-
-        double Estring =
-            mass * (cosh(y_i_l) + cosh(y_i_r) - cosh(y_l) - cosh(y_r));
-        double EremL = remFrac_l * mass * cosh(y_l);
-        double EremR = remFrac_r * mass * cosh(y_r);
+        const auto energies = split_string_energy(string_i);
+        double Estring = energies.C;
+        double EremL = energies.L;
+        double EremR = energies.R;
 
         double feCNorm, feLNorm, feRNorm;
         compute_string_eta_profiles(
@@ -538,6 +635,25 @@ void MakeDensity::output_energyDensity_xeta_distribution(
                                 + EremL / feLNorm * feL_arr[i]
                                 + EremR / feRNorm * feR_arr[i])
                                * fx;
+            }
+        }
+
+        // sources of the baryon rest mass, at the baryon's position
+        const double EbaryonLR[2] = {energies.BL, energies.BR};
+        for (int side = 0; side < 2; side++) {
+            const double Eb = EbaryonLR[side];
+            if (Eb <= 0.) continue;
+            double fbNorm;
+            compute_point_eta_profile(string_i[19 + side], fb_arr, fbNorm);
+            double xb, yb;
+            string_transverse_position(string_i, string_i[19 + side], xb, yb);
+            for (int j = 0; j < gridNx_; j++) {
+                double xDis = std::abs(x_arr[j] - xb);
+                if (xDis >= sigmaDisX) continue;
+                double fx = normX * exp(-xDis * xDis / two_sigma_x_sq);
+                for (int i = 0; i < gridNeta_; i++) {
+                    ed_arr[i * gridNx_ + j] += Eb / fbNorm * fb_arr[i] * fx;
+                }
             }
         }
     }
@@ -581,24 +697,20 @@ void MakeDensity::output_energyDensity_eta_distribution(
     std::vector<float> feC_arr(gridNeta_, 0.);
     std::vector<float> feL_arr(gridNeta_, 0.);
     std::vector<float> feR_arr(gridNeta_, 0.);
+    std::vector<float> fb_arr(gridNeta_, 0.);
     for (int i = 0; i < gridNeta_; i++) {
         eta_arr[i] = -gridEtaSize_ / 2. + i * gridDeta_;
     }
 
     for (auto &string_i : QCD_string_output_arr_) {
-        double mass = string_i[0];
         double eta_l = string_i[11];
         double eta_r = string_i[12];
         double y_l = string_i[13];
         double y_r = string_i[14];
-        double remFrac_l = string_i[15];
-        double remFrac_r = string_i[16];
-        double y_i_l = string_i[17];
-        double y_i_r = string_i[18];
-        double Estring =
-            mass * (cosh(y_i_l) + cosh(y_i_r) - cosh(y_l) - cosh(y_r));
-        double EremL = remFrac_l * mass * cosh(y_l);
-        double EremR = remFrac_r * mass * cosh(y_r);
+        const auto energies = split_string_energy(string_i);
+        double Estring = energies.C;
+        double EremL = energies.L;
+        double EremR = energies.R;
 
         double feCNorm, feLNorm, feRNorm;
         compute_string_eta_profiles(
@@ -609,6 +721,18 @@ void MakeDensity::output_energyDensity_eta_distribution(
             ed_arr[i] +=
                 (Estring / feCNorm * feC_arr[i] + EremL / feLNorm * feL_arr[i]
                  + EremR / feRNorm * feR_arr[i]);
+        }
+
+        // sources of the baryon rest mass, at eta_s of the baryon
+        const double EbaryonLR[2] = {energies.BL, energies.BR};
+        for (int side = 0; side < 2; side++) {
+            const double Eb = EbaryonLR[side];
+            if (Eb <= 0.) continue;
+            double fbNorm;
+            compute_point_eta_profile(string_i[19 + side], fb_arr, fbNorm);
+            for (int i = 0; i < gridNeta_; i++) {
+                ed_arr[i] += Eb / fbNorm * fb_arr[i];
+            }
         }
     }
 
